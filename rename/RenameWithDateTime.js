@@ -83,7 +83,7 @@ function OnGetNewName(getNewNameData) {
 
     var formatIndex = (typeof rawFormat === "number") ? rawFormat : (typeof rawFormat === "object" ? rawFormat[0] : 0);
     var posIndex = (typeof rawPos === "number") ? rawPos : (typeof rawPos === "object" ? rawPos[0] : 0);
-    var sep = String(getNewNameData.custom["SEPARATOR"]) || "_";
+    var sep = String(getNewNameData.custom["SEPARATOR"]) || "";
     var autoReplace = getNewNameData.custom["AUTO_REPLACE"];
 
     // 1. 确定格式模式

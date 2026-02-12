@@ -10,3 +10,11 @@
 
 重命名脚本，用于将文件重命名为其 Hash 值。
 
+## 为文件增加日期时间前缀或后缀 - [RenameWithDateTime](/rename/RenameWithDateTime.js)
+
+重命名脚本，用于将文件增加日期时间前缀或后缀。支持使用例如`yyyyMMdd`的格式字符串自定义。
+勾选`自动替换旧日期`后，会尝试匹配符合格式的前后缀，并替换为新的日期时间。
+
+- eg:`test.txt`=>`test_20260212.txt`
+- eg:`test.txt`=>`20260212_test.txt`
+- eg:`test_20250101.txt`=>`test_20260212.txt`
