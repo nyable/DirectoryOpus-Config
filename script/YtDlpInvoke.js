@@ -268,7 +268,6 @@ function OnYtDlpDownload(cmdData) {
 
     DOpus.output("")
     DOpus.output(repeatStr("=", 20) + "开始下载" + repeatStr("=", 20))
-    DOpus.output(repeatStr("=", 20) + "开始下载" + repeatStr("=", 20))
 
     // 如果有合并格式配置，也应用到自定义下载中
     var mergeArgs = ""

@@ -1,4 +1,4 @@
-///<reference path="../types/_DOpusDefinitions.d.ts" />
+﻿///<reference path="../types/_DOpusDefinitions.d.ts" />
 //@ts-check
 
 /**

@@ -1,4 +1,4 @@
-///<reference path="../types/_DOpusDefinitions.d.ts" />
+﻿///<reference path="../types/_DOpusDefinitions.d.ts" />
 //@ts-check
 /**
  *  md5: 068ac8360ac6c138caf4a16d25dc1b40  32

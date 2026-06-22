@@ -1,6 +1,6 @@
 # 重命名脚本
 
-## 常见番剧(字幕)标准化 - [ReNameBangumi](/rename/RenameBangumi.js)
+## 常见番剧(字幕)标准化 - [ReNameBangumi](/rename/ReNameBangumi.js)
 
 重命名脚本，用于将常见字幕组发布格式的文件格式化为`番剧名 - S1E1` 此类适合刮削的名称。
 

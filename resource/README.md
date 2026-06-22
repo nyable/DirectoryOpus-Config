@@ -62,9 +62,10 @@
 3. 视频压制(CRF)
 
 [FFmpeg 按钮组.dcf](buttons/FFmpeg.dcf)  
-[维护脚本](script/FFMpegInvoke.js)
+[维护脚本](../script/FFMpegInvoke.js)
 
-在自定义模式下把[FFmpeg 按钮组.dcf](FFmpeg.dcf)文件拖入想要放置的位置即可
+在自定义模式下把[FFmpeg 按钮组.dcf](buttons/FFmpeg.dcf)文件拖入想要放置的位置即可。
+注意：`.dcf` 文件内嵌了一份脚本，修改维护脚本后需要同步更新按钮文件。
 
 ### 对比和计算文件的 Hash 值
 
@@ -75,9 +76,10 @@
 标签页 2 Hash 的功能是根据勾选的算法计算文件的 hash 值。默认勾选的配置在脚本文件的变量`types`中根据`checked`判断。
 
 [Hash Compare 按钮.dcf](buttons/Hash%20Compare.dcf)  
-[维护脚本](script/FileHashCompare.js)
+[维护脚本](../script/FileHashCompare.js)
 
-在自定义模式下把 [Hash Compare 按钮.dcf](Hash%20Compare.dcf) 文件拖入想要放置的位置即可
+在自定义模式下把 [Hash Compare 按钮.dcf](buttons/Hash%20Compare.dcf) 文件拖入想要放置的位置即可。
+注意：`.dcf` 文件内嵌了一份脚本，修改维护脚本后需要同步更新按钮文件。
 
 ## 主题 - Themes
 

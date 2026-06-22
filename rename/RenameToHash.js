@@ -1,4 +1,4 @@
-///&lt;reference path="../types/_DOpusDefinitions.d.ts" /&gt;
+﻿///<reference path="../types/_DOpusDefinitions.d.ts" />
 //@ts-check
 /**
  * 将文件重命名为其 Hash 值
