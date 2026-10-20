@@ -16,7 +16,7 @@
 
 #### 配置选项
 
-脚本包含三个可配置项，可在 **脚本管理** 中设置：
+脚本包含四个可配置项，可在 **脚本管理** 中设置：
 
 1. **WRAP_SINGLE_FILE** (默认: `true`)
    - 单个文件是否创建文件夹包裹
@@ -25,13 +25,25 @@
 
 2. **RENAME_FOLDER_TO_ARCHIVE** (默认: `false`)
    - 单个文件夹是否重命名为压缩包名
-   - `true`: 根文件夹重命名为压缩包名
+   - `true`: 根文件夹直接解压后重命名为压缩包名（因此也会取消嵌套）
    - `false`: 保持原文件夹名
 
 3. **FORCE_UNNEST** (默认: `false`)
    - 强制取消嵌套（单个文件夹时始终直接解压）
    - `true`: 单个根文件夹始终直接解压，配合 RENAME_FOLDER_TO_ARCHIVE 可选择是否重命名
    - `false`: 使用默认智能判断逻辑
+
+4. **IGNORE_METADATA** (默认: `false`)
+   - 判断嵌套时忽略根目录下的系统元数据：`__MACOSX/`、`.DS_Store`、`Thumbs.db`、`desktop.ini`、`._*`
+   - `true`: 这些元数据不参与“单根/多根”判断，便于识别压缩包真正的内容目录
+   - `false`: 按压缩包全部根条目判断（保持原有行为）
+   - 注意：该选项只影响嵌套判断。受 DOpus `EXTRACT` 行为限制，元数据仍可能被解压到目标目录。
+
+运行时会在日志开头输出本次使用的配置，例如：
+
+```text
+⚙ 设置: 单文件包裹=开 | 根文件夹重命名=关 | 强制取消嵌套=关 | 忽略元数据=关
+```
 
 
 | 压缩包 | 内容 | 配置 | 结果 |
@@ -42,6 +54,16 @@
 | `v1.0.zip` | `app/` | FORCE_UNNEST=true<br>RENAME_FOLDER=true | `v1.0/` (重命名) |
 | `data.zip` | `f1.txt`, `f2.txt` | 默认 | `data/f1.txt`, `data/f2.txt` |
 | `readme.zip` | `readme.txt` | WRAP_SINGLE_FILE=false | `readme.txt` (直接解压) |
+| `foo.zip` | `__MACOSX/`, `foo/` | 默认 | `foo/__MACOSX/`, `foo/foo/` (按多根处理) |
+| `foo.zip` | `__MACOSX/`, `foo/` | IGNORE_METADATA=true | `foo/` (同名根文件夹直接解压；`__MACOSX` 仍可能被解压) |
+| `junk.zip` | `__MACOSX/`, `.DS_Store` | IGNORE_METADATA=true | 跳过，并提示“仅包含系统元数据” |
+
+补充说明：
+
+- 选中的普通文件夹或非压缩包（不在 `Archives` 文件类型组中）会被跳过，不会执行解压。
+- 如果重命名所需的原根文件夹或目标名称已经存在，会自动回退为“解压到子文件夹”，避免重命名已有目录。
+- 解压目标始终是压缩包所在目录，双窗格下不会解压到另一个窗格。
+- `RENAME_FOLDER_TO_ARCHIVE=true` 会直接解压并重命名根文件夹，因此即使 `FORCE_UNNEST=false` 也会取消嵌套。
 
 #### 额外依赖
 
@@ -50,6 +72,8 @@
 #### 使用示例
 
 `SmartExtract <path1> [<path2> ...]`
+
+不传参数时，会使用当前选中的文件/文件夹；文件夹或非压缩包会被跳过。
 
 1. **解压单个文件**：
    ```

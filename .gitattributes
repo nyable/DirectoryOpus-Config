@@ -1,0 +1,16 @@
+# 默认按文本处理，工作区统一使用 CRLF
+* text=auto eol=crlf
+
+# 明确声明为二进制的文件，避免 Git 做换行转换
+*.exe binary
+*.dis binary
+
+# 文本文件统一 CRLF（覆盖 * 的自动判断，行为更明确）
+*.js      text eol=crlf
+*.dcf     text eol=crlf
+*.md      text eol=crlf
+*.bat     text eol=crlf
+*.ts      text eol=crlf
+LICENSE   text eol=crlf
+.editorconfig  text eol=crlf
+.gitattributes text eol=crlf

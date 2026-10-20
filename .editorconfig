@@ -1,0 +1,15 @@
+# Directory Opus 配置仓库统一编码与换行规则
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+
+# DOpus 脚本与按钮文件需要 UTF-8 with BOM，否则中文会乱码
+[*.{js,dcf}]
+charset = utf-8-bom
+
+# 二进制文件不做文本编码/换行处理
+[*.{exe,dis}]
+charset = unset
+end_of_line = unset
