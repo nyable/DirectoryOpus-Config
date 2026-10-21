@@ -909,11 +909,7 @@ function deleteSelectedEntries(cache, indices) {
 function OnOpenRecoverTabManager(cmdData) {
   while (true) {
     var cache = getCache()
-    if (cache.length === 0) {
-      DOpus.output('缓存列表为空')
-      return
-    }
-
+    var maxSize = getMaxCacheSize()
     var choices = []
     for (var displayIndex = 0; displayIndex < cache.length; displayIndex++) {
       var cacheIndex = cache.length - 1 - displayIndex
@@ -921,13 +917,20 @@ function OnOpenRecoverTabManager(cmdData) {
     }
 
     var dlg = cmdData.func.dlg()
-    dlg.message = '缓存列表（最新在上，勾选后操作）\n共 ' + cache.length + ' 条'
+    dlg.message = '当前 ' + cache.length + '/' + maxSize + ' 条'
     dlg.title = '标签缓存管理器'
+    dlg.sort = false
+    dlg.detach = false
+
+    if (cache.length === 0) {
+      dlg.buttons = '关闭'
+      dlg.show()
+      return
+    }
+
     dlg.buttons = '恢复勾选|删除勾选|全部清除|取消'
     dlg.choices = choices
     dlg.list = 0
-    dlg.sort = false
-    dlg.detach = false
 
     var result = dlg.show()
     if (!result || result > 3) {
