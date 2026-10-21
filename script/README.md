@@ -139,11 +139,27 @@
 
 ### 调用 yt-dlp 下载视频 - [YtDlpInvoke](/script/YtDlpInvoke.js)
 
-调用命令行工具[yt-dlp](https://github.com/yt-dlp/yt-dlp)进行视频的下载，支持直接选用最佳质量和显示所有格式化并自选。
+调用命令行工具[yt-dlp](https://github.com/yt-dlp/yt-dlp)下载视频，支持直接选用最佳质量、自定义格式和仅音频模式。当前版本为 `2.1`，需要 Directory Opus 13 或更高版本。
 
-#### 使用示例
+#### 使用方法
 
-调用`YtDlpDownload`命令即可打开窗口，输入 URL 即可开始下载。
+调用 `YtDlpDownload` 命令打开窗口，输入完整的 `http://` 或 `https://` URL 后选择模式：
+
+- **直接下载**：使用 `bestvideo+bestaudio/best`，下载最佳可用质量。
+- **自定义格式**：先执行 `yt-dlp -F` 获取格式列表，再勾选一个或多个格式。格式列表使用原生 ListView，按格式 ID、扩展名、画质和详情分列显示；窗口会记住上次调整的大小和位置，自定义模式会额外显示下载选项对话框。
+- **仅音频**：使用 `bestaudio` 并提取音频；配置了 `D_AudioFormat` 时会转换为对应格式。
+- **使用 cookies**：手动勾选后会扫描当前目录和 `C_ExtraCookieDir`；开启 `C_AutoCookie` 时会在打开窗口前自动扫描，并在找到 Cookie 文件时默认勾选。
+
+自定义格式查询最多等待 60 秒；获取失败时会在脚本日志中显示 yt-dlp 的错误输出。下载命令使用当前标签页目录作为输出目录，所有路径、URL 和参数都会按 Windows 命令行规则引用。脚本生成并记录的命令行会隐藏代理认证信息。
+
+#### Cookie 文件匹配
+
+支持以下文件名：
+
+- 通用文件名：`cookies.txt`
+- 域名文件名：`<domain>_cookies.txt`，例如 `youtube.com_cookies.txt`、`www.youtube.com_cookies.txt`
+
+匹配优先级为：完整域名匹配 → 父域名匹配 → 通用 `cookies.txt`。例如 `www.youtube.com` 会优先匹配 `www.youtube.com_cookies.txt`，其次匹配 `youtube.com_cookies.txt`。只匹配域名边界，不会把 `notyoutube.com` 误判为 `youtube.com`。
 
 #### 配置选项
 
@@ -157,13 +173,13 @@
 - `C_AutoCookie`: 是否自动扫描并启用 Cookie (默认: `false`)
 
 **D_ (Download / 下载设置)**
-- `D_WriteSubs`: 下载字幕 (默认: `false`)
-- `D_WriteAutoSubs`: 下载自动生成的字幕 (默认: `false`)
-- `D_WriteThumbnail`: 下载缩略图/封面 (默认: `false`)
-- `D_EmbedThumbnail`: 嵌入缩略图到文件 (默认: `false`)
-- `D_EmbedMetadata`: 嵌入元数据 (默认: `false`)
-- `D_MergeFormat`: 视频合并格式 (如 `mp4`, `mkv`)，留空使用默认
-- `D_AudioFormat`: 音频下载格式 (如 `mp3`, `m4a`)，留空使用默认
+- `D_WriteSubs`: 下载字幕 (默认: `false`，直接下载/自定义格式)
+- `D_WriteAutoSubs`: 下载自动生成的字幕 (默认: `false`，直接下载/自定义格式)
+- `D_WriteThumbnail`: 下载缩略图/封面 (默认: `false`，直接下载/自定义格式)
+- `D_EmbedThumbnail`: 嵌入缩略图到文件 (默认: `false`，直接下载/自定义格式)
+- `D_EmbedMetadata`: 嵌入元数据 (默认: `false`，直接下载/自定义格式)
+- `D_MergeFormat`: 视频合并格式 (如 `mp4`, `mkv`)，留空使用默认 (直接下载/自定义格式)
+- `D_AudioFormat`: 音频下载格式 (如 `mp3`, `m4a`)，留空使用默认 (仅音频)
 - `D_CreateSubfolder`: 将文件保存到以标题命名的子目录中 (默认: `false`)
 
 **N_ (Network / 网络设置)**
