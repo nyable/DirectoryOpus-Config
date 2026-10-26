@@ -67,19 +67,7 @@
 在自定义模式下把[FFmpeg 按钮组.dcf](buttons/FFmpeg.dcf)文件拖入想要放置的位置即可。
 注意：`.dcf` 文件内嵌了一份脚本，修改维护脚本后需要同步更新按钮文件。
 
-### 对比和计算文件的 Hash 值
-
-调用内置的`DOpus.fsUtil().hash`方法计算文件的 Hash 值。  
-支持的算法`['md5', 'sha1', 'sha256', 'sha512', 'blake3', 'crc32']`。
-
-标签页 1 Compare 的功能是比较输入 hash 值和文件的实际 hash 值是否一致，会根据输入 hash 值长度的不同，选取 hash 算法进行计算然后比对。在对比时统一转为小写形式，因此是大小写不敏感的。  
-标签页 2 Hash 的功能是根据勾选的算法计算文件的 hash 值。默认勾选的配置在脚本文件的变量`types`中根据`checked`判断。
-
-[Hash Compare 按钮.dcf](buttons/Hash%20Compare.dcf)  
-[维护脚本](../script/FileHashCompare.js)
-
-在自定义模式下把 [Hash Compare 按钮.dcf](buttons/Hash%20Compare.dcf) 文件拖入想要放置的位置即可。
-注意：`.dcf` 文件内嵌了一份脚本，修改维护脚本后需要同步更新按钮文件。
+> Hash Compare 已迁移为纯命令脚本，不再提供 `.dcf` 按钮。安装与使用方法见 [script/README.md](../script/README.md)。
 
 ## 主题 - Themes
 
