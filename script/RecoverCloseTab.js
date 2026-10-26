@@ -7,6 +7,12 @@
 // See https://www.gpsoft.com.au/endpoints/redirect.php?page=scripts for development information.
 var CACHE_KEY = 'CLOSED_TAB_CACHE_LIST_V2'
 var LEGACY_CACHE_KEY = 'CLOSED_TAB_CACHE_LIST'
+// V2 存储位置保持不变，按条目补齐 schema/id；运行期标记不持久化。
+var RESTORE_LOCK_PREFIX = 'RECOVER_TAB_BUSY_'
+var RESTORE_OWNER_KEY = 'RECOVER_TAB_OWNER'
+var RESTORE_SLOT_KEY = 'RECOVER_TAB_SLOT'
+var RESTORE_INITIAL_KEY = 'RECOVER_TAB_INITIAL'
+var RESTORE_CLEANUP_KEY = 'RECOVER_TAB_CLEANUP'
 
 // 操作的最大缓存数
 var CONFIG_MAX_CACHE_SIZE = 'MAX_CACHE_SIZE'
@@ -25,7 +31,7 @@ var CONFIG_MIN_SIZE_LISTER_CACHE_START = 'MIN_SIZE_LISTER_CACHE_START'
  */
 function OnInit(initData) {
   initData.name = "RecoverCloseTab"
-  initData.version = "1.3"
+  initData.version = "2.0"
   initData.copyright = "(c) 2024 nyable"
   initData.url = "https://github.com/nyable/DirectoryOpus-Config/blob/main/script/RecoverCloseTab.js"
   initData.desc = "重新打开关闭的标签页或窗口"
@@ -66,14 +72,7 @@ function OnInit(initData) {
 
   initData.config_desc = configDescMap
 
-  // 旧版缓存只清理一次，不参与读取或格式转换
-  try {
-    if (initData.vars.Exists(LEGACY_CACHE_KEY)) {
-      initData.vars.Delete(LEGACY_CACHE_KEY)
-    }
-  } catch (e) {
-    // 清理失败不影响新缓存
-  }
+  // OnInit 不删除用户数据；V2 缓存首次读取时原位升级。
 }
 
 /**
@@ -104,7 +103,8 @@ function OnScriptConfigChange(changeData) {
 }
 
 /**
- * 获取关闭标签页缓存；不存在时返回空 Vector
+ * 返回独立快照，绝不把共享 Vector 暴露给界面或恢复流程。
+ * 为 V2 条目补齐稳定身份，损坏数据保留为可删除的无效条目。
  * @returns {DOpusVector<string>}
  */
 function getCache() {
@@ -112,16 +112,33 @@ function getCache() {
     return DOpus.create().vector()
   }
 
-  var value = Script.vars.Get(CACHE_KEY)
-  if (!value || typeof value === 'string' || typeof value.length !== 'number') {
-    return DOpus.create().vector()
+  var stored = Script.vars.Get(CACHE_KEY)
+  var value = DOpus.create().vector()
+  var seen = {}
+  var changed = false
+  var count = collectionCount(stored)
+  if (typeof stored === 'string') {
+    count = 1
   }
-
-  // 读取时也应用最大缓存数，避免降低配置后旧条目一直保留
-  if (trimCache(value, false) > 0) {
+  for (var i = 0; i < count; i++) {
+    var raw = typeof stored === 'string' ? stored : String(stored[i])
+    var entry = parseCacheEntry(raw)
+    if (!entry) {
+      entry = { type: 'invalid', raw: raw, time: 0 }
+    }
+    if (!entry.id || seen['$' + entry.id]) {
+      entry.id = createEntryId()
+    }
+    seen['$' + entry.id] = true
+    entry.schema = 3
+    var normalized = JSON.stringify(entry)
+    value.push_back(normalized)
+    changed = changed || normalized !== raw
+  }
+  changed = trimCache(value, false) > 0 || changed
+  if (changed) {
     saveCache(value)
   }
-
   return value
 }
 
@@ -130,8 +147,71 @@ function getCache() {
  * @param {DOpusVector<string>} value
  */
 function saveCache(value) {
-  Script.vars.Set(CACHE_KEY, value)
+  // Set 保存的是 COM 引用；写入副本，迁移/裁剪后返回的快照也不能共享存储。
+  var stored = DOpus.create().vector()
+  for (var i = 0; i < value.length; i++) {
+    stored.push_back(value[i])
+  }
+  Script.vars.Set(CACHE_KEY, stored)
   Script.Vars(CACHE_KEY).persist = !!Script.config[CONFIG_CACHE_PERSIST]
+}
+
+/** @returns {string} */
+function createEntryId() {
+  return new Date().getTime().toString(36) + '-'
+    + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2)
+}
+
+/** @param {any} entry */
+function appendCacheEntry(entry) {
+  var cache = getCache()
+  entry.id = createEntryId()
+  entry.schema = 3
+  trimCache(cache, true)
+  cache.push_back(JSON.stringify(entry))
+  saveCache(cache)
+}
+
+/** @param {DOpusVector<string>} cache @param {string} id @returns {number} */
+function findCacheId(cache, id) {
+  for (var i = 0; i < cache.length; i++) {
+    var entry = parseCacheEntry(cache[i])
+    if (entry && entry.id === id) {
+      return i
+    }
+  }
+  return -1
+}
+
+/**
+ * 每次提交前重读；删除、清空或裁剪掉的记录不得复活。
+ * 本函数内不运行命令、不显示对话框，缩短读改写区间。
+ * @param {string} id @param {any} replacement @returns {boolean}
+ */
+function updateCacheEntry(id, replacement) {
+  var cache = getCache()
+  var index = findCacheId(cache, id)
+  if (index < 0) {
+    return false
+  }
+  if (replacement) {
+    cache[index] = JSON.stringify(replacement)
+  } else {
+    cache.erase(index)
+  }
+  saveCache(cache)
+  return true
+}
+
+/** @param {string[]} ids @returns {number} */
+function deleteCacheIds(ids) {
+  var count = 0
+  for (var i = 0; i < ids.length; i++) {
+    if (updateCacheEntry(ids[i], null)) {
+      count++
+    }
+  }
+  return count
 }
 
 /**
@@ -223,7 +303,7 @@ function parseTime(value) {
 }
 
 /**
- * 解析 V2 缓存条目；不兼容旧格式
+ * 解析 V2/V3 条目。进度只在恢复器中校验；损坏进度不可当作首次恢复。
  * @param {string} raw
  * @returns {any}
  */
@@ -239,14 +319,22 @@ function parseCacheEntry(raw) {
     return null
   }
 
+  var identity = typeof entry.id === 'string' ? entry.id : ''
+  if (entry.type === 'invalid' && typeof entry.raw === 'string') {
+    return { type: 'invalid', id: identity, schema: 3, raw: entry.raw, time: 0 }
+  }
+
   if (entry.type === 'tab') {
     if (typeof entry.path !== 'string' || !entry.path) {
       return null
     }
     return {
       type: 'tab',
+      id: identity,
+      schema: 3,
       path: entry.path,
       right: !!entry.right,
+      progress: entry.progress || null,
       time: parseTime(entry.time)
     }
   }
@@ -283,15 +371,35 @@ function parseCacheEntry(raw) {
 
     return {
       type: 'lister',
+      id: identity,
+      schema: 3,
       left: entry.left,
       right: entry.right,
       active: active,
+      visible: parseVisibleTabs(entry.visible, entry.left, entry.right),
+      progress: entry.progress || null,
       dual: dual,
       time: parseTime(entry.time)
     }
   }
 
   return null
+}
+
+/** @param {any} value @param {string[]} left @param {string[]} right */
+function parseVisibleTabs(value, left, right) {
+  var visible = { left: -1, right: -1 }
+  if (value) {
+    if (typeof value.left === 'number' && value.left >= 0
+      && value.left < left.length && value.left === Math.floor(value.left)) {
+      visible.left = value.left
+    }
+    if (typeof value.right === 'number' && value.right >= 0
+      && value.right < right.length && value.right === Math.floor(value.right)) {
+      visible.right = value.right
+    }
+  }
+  return visible
 }
 
 /**
@@ -320,11 +428,9 @@ function collectTabPaths(tabs) {
 /**
  * 获取 Lister 当前活动标签页的位置
  * @param {DOpusLister} lister
- * @param {string[]} left
- * @param {string[]} right
  * @returns {{side: string, index: number, path: string}|null}
  */
-function findActiveTab(lister, left, right) {
+function findActiveTab(lister) {
   var tab = lister.activeTab
   if (!tab || !tab.path) {
     return null
@@ -333,18 +439,20 @@ function findActiveTab(lister, left, right) {
   var path = String(tab.path)
 
   var side = tab.right ? 'right' : 'left'
-  var paths = side === 'right' ? right : left
+  var tabs = getListerTabs(lister, side)
   var index = -1
-
-  for (var i = 0; i < paths.length; i++) {
-    if (paths[i] === path) {
-      index = i
+  var validIndex = 0
+  for (var i = 0; i < collectionCount(tabs); i++) {
+    var candidate = tabs[i]
+    if (!candidate || !candidate.path || !String(candidate.path)) {
+      continue
+    }
+    // COM 包装对象可能不同，默认值是 Tab 的句柄，而非路径。
+    if (String(candidate) === String(tab)) {
+      index = validIndex
       break
     }
-  }
-
-  if (index < 0) {
-    index = paths.length - 1
+    validIndex++
   }
   if (index < 0) {
     return null
@@ -355,6 +463,22 @@ function findActiveTab(lister, left, right) {
     index: index,
     path: path
   }
+}
+
+/** @param {any} tabs @returns {number} */
+function findVisibleTab(tabs) {
+  var index = 0
+  for (var i = 0; i < collectionCount(tabs); i++) {
+    var tab = tabs[i]
+    if (!tab || !tab.path || !String(tab.path)) {
+      continue
+    }
+    if (tab.visible) {
+      return index
+    }
+    index++
+  }
+  return -1
 }
 
 /**
@@ -413,22 +537,7 @@ function noFocusRecoveredTab() {
  * @returns {string}
  */
 function newTabSuffix() {
-  return noFocusRecoveredTab() ? ' NEWTAB=nofocus' : ' NEWTAB'
-}
-
-/**
- * 双窗格布局参数
- * @param {number} dual
- * @returns {string}
- */
-function layoutSuffix(dual) {
-  if (dual === 1) {
-    return '=vert'
-  }
-  if (dual === 2) {
-    return '=horiz'
-  }
-  return ''
+  return noFocusRecoveredTab() ? ' NEWTAB=nofocus,nofindexisting' : ' NEWTAB=nofindexisting'
 }
 
 /**
@@ -487,176 +596,397 @@ function getSideTab(lister, side) {
  */
 function activateRestoredTab(lister, active) {
   var tabs = getListerTabs(lister, active.side)
-  var count = collectionCount(tabs)
-
-  if (count < 1) {
+  var target = active.index >= 0 && active.index < collectionCount(tabs) ? tabs[active.index] : null
+  if (!target || !samePath(String(target.path), active.path)) {
     return false
   }
-
-  // 先按原索引校验路径；路径一致时优先保留重复路径中的原位置
-  var target = null
-  var targetIndex = -1
-  var indexedTab = null
-  if (active.index >= 0 && active.index < count) {
-    indexedTab = tabs[active.index]
-  }
-  if (indexedTab && indexedTab.path
-    && String(indexedTab.path) === active.path) {
-    target = indexedTab
-    targetIndex = active.index
-  }
-
-  // 恢复过程中标签顺序可能变化，再按路径查找
-  if (!target && active.path) {
-    for (var i = 0; i < count; i++) {
-      var tab = tabs[i]
-      if (tab && tab.path && String(tab.path) === active.path) {
-        target = tab
-        targetIndex = i
-        break
-      }
-    }
-  }
-
-  if (!target && indexedTab) {
-    target = indexedTab
-    targetIndex = active.index
-  }
-
-  if (!target) {
-    DOpus.output('[lister]未找到活动标签页', true)
+  var command = createCommand(target)
+  if (!command.runCommand('GO TABSELECT=$' + target)) {
     return false
   }
-
-  var command = DOpus.create().command()
-  command.setSourceTab(target)
-  var line = 'GO TABSELECT=$' + target
-  DOpus.output('[lister]Activate command: ' + line)
-
-  if (command.runCommand(line)) {
-    return true
-  }
-
-  // 少数情况下 $Tab 语法不可用，退回到索引
-  var fallback = DOpus.create().command()
-  fallback.setSourceTab(target)
-  return !!fallback.runCommand('GO TABSELECT=' + targetIndex)
+  lister.update()
+  target.update()
+  return !!target.visible
 }
 
 /**
  * 恢复单个标签页
  * @param {DOpusCommand} cmd
- * @param {{type: string, path: string, right: boolean, time: number}} entry
- * @returns {boolean}
+ * @param {any} entry
+ * @returns {any}
  */
 function restoreTabEntry(cmd, entry) {
-  var line = 'GO "' + entry.path + '"' + newTabSuffix()
-    + (entry.right ? ' OPENINRIGHT' : ' OPENINLEFT')
-  DOpus.output('[tab]Run command: ' + line)
-  return !!cmd.runCommand(line)
+  var progress = entry.progress
+  if (progress) {
+    if (typeof progress.token === 'string' && progress.token) {
+      for (var p = 0; p < collectionCount(DOpus.listers); p++) {
+        var confirmed = findSlotTab(DOpus.listers[p], progress.token, 'tab')
+        if (confirmed && samePath(String(confirmed.path), entry.path)
+          && !!confirmed.right === !!entry.right) {
+          return recoveryResult('success', 1, 0, '已核实上次创建的标签，无需重复打开')
+        }
+      }
+    }
+    return recoveryResult('uncertain', 0, 1, '上次执行结果未确认，请先检查已打开的标签；不会自动重复创建')
+  }
+  var source = cmd.sourceTab || /** @type {any} */ (cmd).sourcetab
+  if (!source) {
+    return recoveryResult('failed', 0, 1, '没有可用的源标签页，请从 Lister 中执行')
+  }
+  var lister = source.lister
+  var side = entry.right ? 'right' : 'left'
+  var token = createEntryId()
+  entry.progress = { token: token, state: 'opening' }
+  checkpoint(entry)
+  var result = openVerifiedTab(lister, source, entry.path, side, -1, token, 'tab', false)
+  if (result.state === 'success') {
+    return recoveryResult('success', 1, 0, '')
+  }
+  if (result.state === 'failed') {
+    entry.progress = null
+    checkpoint(entry)
+  }
+  return recoveryResult(result.state, 0, 1, result.message)
 }
 
 /**
  * 恢复整个 Lister
  * @param {DOpusCommand} cmd
- * @param {{type: string, left: string[], right: string[], active: {side: string, index: number, path: string}|null, dual: number, time: number}} entry
- * @returns {boolean}
+ * @param {any} entry
+ * @returns {any}
  */
 function restoreListerEntry(cmd, entry) {
-  var left = entry.left
-  var right = entry.right
-
-  if (left.length === 0 && right.length === 0) {
-    return false
+  if (!entry.left.length) {
+    return recoveryResult('failed', 0, entry.right.length, '缓存缺少左侧路径，保留记录以便检查')
   }
-
-  var openCmd = DOpus.create().command()
-  var firstLeftUsed = left.length > 0
-  var openLine
-
-  if (firstLeftUsed) {
-    openLine = 'GO "' + left[0] + '" NEW=nodual'
+  var lister = null
+  var progress = entry.progress
+  if (progress) {
+    if (typeof progress.token !== 'string' || !progress.token
+      || !progress.slots || typeof progress.slots !== 'object' || progress.state !== 'restoring') {
+      return recoveryResult('uncertain', 0, 0, '恢复进度无效，禁止自动重建窗口')
+    }
+    lister = findOwnedLister(progress.token)
+    if (!lister) {
+      return recoveryResult('uncertain', 0, 0, '恢复目标窗口已关闭或 Opus 已重启，请检查后删除该记录；不会重复新建窗口')
+    }
   } else {
-    openLine = 'GO "' + right[0] + '" NEW=nodual OPENINRIGHT' + layoutSuffix(entry.dual)
+    progress = { token: createEntryId(), state: 'opening', slots: {} }
+    entry.progress = progress
+    checkpoint(entry)
+    var openCmd = createCommand(null)
+    var dual = entry.right.length ? (entry.dual === 2 ? 'dualhoriz' : 'dualvert') : 'nodual'
+    var before = snapshotListers()
+    var ran = openCmd.runCommand('GO NEW=' + dual)
+    lister = getNewLister(openCmd)
+    if (!lister) {
+      if (!ran && sameListerSnapshot(before, snapshotListers())) {
+        entry.progress = null
+        checkpoint(entry)
+        return recoveryResult('failed', 0, 0, '新建窗口失败，缓存已保留')
+      }
+      return recoveryResult('uncertain', 0, 0, '无法确认新建窗口，缓存已保留，禁止盲目重试')
+    }
+    lister.vars.Set(RESTORE_OWNER_KEY, progress.token)
+    lister.update()
+    markInitialTabs(lister, progress.token)
+    progress.state = 'restoring'
+    checkpoint(entry)
   }
 
-  DOpus.output('[lister]Begin command: ' + openLine)
-  if (!openCmd.runCommand(openLine)) {
-    return false
+  var restored = 0
+  var failed = 0
+  var uncertain = false
+  var sides = ['left', 'right']
+  for (var s = 0; s < sides.length; s++) {
+    var side = sides[s]
+    var paths = entry[side]
+    for (var i = 0; i < paths.length; i++) {
+      var slot = side + ':' + i
+      var target = findSlotTab(lister, progress.token, slot)
+      if (target && samePath(String(target.path), paths[i]) && !!target.right === (side === 'right')) {
+        progress.slots[slot] = 'done'
+        restored++
+        continue
+      }
+      // 已确认过或执行中断的标签不可按路径猜测、也不可再次创建。
+      if (progress.slots[slot] && progress.slots[slot] !== 'failed') {
+        uncertain = true
+        failed++
+        continue
+      }
+      progress.slots[slot] = 'opening'
+      checkpoint(entry)
+      var source = getSideTab(lister, side) || getSideTab(lister, 'left')
+      var result = openVerifiedTab(lister, source, paths[i], side, i, progress.token, slot, true)
+      progress.slots[slot] = result.state === 'success' ? 'done' : result.state
+      checkpoint(entry)
+      if (result.state === 'success') {
+        restored++
+      } else {
+        failed++
+        uncertain = uncertain || result.state === 'uncertain'
+        DOpus.output('[lister] ' + slot + ': ' + result.message, true)
+      }
+    }
   }
-
-  var newLister = getNewLister(openCmd)
-  if (!newLister) {
-    DOpus.output('[lister]无法获取新建的 Lister', true)
-    return false
+  var clean = cleanupInitialTabs(lister, entry, progress.token)
+  if (failed || !clean) {
+    return recoveryResult(uncertain ? 'uncertain' : 'partial', restored, failed,
+      '进度已保存；重试只补未创建的标签，已恢复标签请勿移动或关闭')
   }
-  newLister.update()
+  checkpoint(entry)
+  var stateOK = restoreWindowState(lister, entry, progress.token)
+  return recoveryResult(stateOK ? 'success' : 'partial', restored, 0,
+    stateOK ? '' : '标签已恢复，布局或活动标签未确认；重试不会重复创建标签')
+}
 
+/** @param {any} source @returns {DOpusCommand} */
+function createCommand(source) {
+  var command = DOpus.create().command()
+  if (source) {
+    command.setSourceTab(source)
+  }
+  command.setQualifiers('none')
+  command.setModifier('nodeselect')
+  command.setModifier('noexpandenv')
+  return command
+}
+
+/** @param {string} a @param {string} b @returns {boolean} */
+function samePath(a, b) {
+  // 不对 FTP、虚拟路径做大小写折叠或移除分隔符。
+  return a === b
+}
+
+/** @param {string} state @param {number} restored @param {number} failed @param {string} message */
+function recoveryResult(state, restored, failed, message) {
+  return { state: state, restored: restored, failed: failed, message: message }
+}
+
+/** @param {any} entry */
+function checkpoint(entry) {
+  if (!updateCacheEntry(entry.id, entry)) {
+    throw new Error('缓存已被删除或裁剪，停止后续恢复，不重新写回')
+  }
+}
+
+/** @returns {string[]} */
+function snapshotListers() {
+  var ids = []
+  for (var i = 0; i < collectionCount(DOpus.listers); i++) {
+    ids.push(String(DOpus.listers[i]))
+  }
+  return ids.sort()
+}
+
+/** @param {string[]} a @param {string[]} b @returns {boolean} */
+function sameListerSnapshot(a, b) {
+  return a.join('|') === b.join('|')
+}
+
+/** @param {string} token @returns {DOpusLister|null} */
+function findOwnedLister(token) {
+  for (var i = 0; i < collectionCount(DOpus.listers); i++) {
+    var lister = DOpus.listers[i]
+    if (lister.vars.Exists(RESTORE_OWNER_KEY) && lister.vars.Get(RESTORE_OWNER_KEY) === token) {
+      lister.update()
+      return lister
+    }
+  }
+  return null
+}
+
+/** @param {DOpusLister} lister @returns {any[]} */
+function snapshotTabs(lister) {
+  lister.update()
+  var tabs = []
+  var sides = ['left', 'right']
+  for (var s = 0; s < sides.length; s++) {
+    var collection = getListerTabs(lister, sides[s])
+    for (var i = 0; i < collectionCount(collection); i++) {
+      tabs.push(collection[i])
+    }
+  }
+  return tabs
+}
+
+/** @param {any[]} tabs @param {any} tab @returns {boolean} */
+function containsTab(tabs, tab) {
+  for (var i = 0; i < tabs.length; i++) {
+    if (String(tabs[i]) === String(tab)) {
+      return true
+    }
+  }
+  return false
+}
+
+/** @param {DOpusLister} lister @param {string} token */
+function markInitialTabs(lister, token) {
+  var tabs = snapshotTabs(lister)
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].vars.Set(RESTORE_INITIAL_KEY, JSON.stringify({ token: token, path: String(tabs[i].path) }))
+  }
+}
+
+/** @param {DOpusLister} lister @param {string} token @param {string} slot @returns {any} */
+function findSlotTab(lister, token, slot) {
+  var tabs = snapshotTabs(lister)
+  for (var i = 0; i < tabs.length; i++) {
+    if (tabs[i].vars.Exists(RESTORE_SLOT_KEY)
+      && tabs[i].vars.Get(RESTORE_SLOT_KEY) === token + '|' + slot) {
+      tabs[i].update()
+      return tabs[i]
+    }
+  }
+  return null
+}
+
+/**
+ * 必须观察到属于目标窗口的新 Tab，且路径和所在侧正确才确认成功。
+ * 即使命令失败，也要检查是否已经产生副作用，避免重试重复创建。
+ * @param {DOpusLister} lister @param {any} source @param {string} path
+ * @param {string} side @param {number} position @param {string} token
+ * @param {string} slot @param {boolean} background @returns {any}
+ */
+function openVerifiedTab(lister, source, path, side, position, token, slot, background) {
+  if (!source || /["\r\n]/.test(path)) {
+    return { state: 'failed', message: '缺少源标签或路径包含不支持的命令字符' }
+  }
+  var before = snapshotTabs(lister)
+  var command = createCommand(source)
+  var line = 'GO PATH="' + path + '"'
+    + (background ? ' NEWTAB=nofocus,nofindexisting' : newTabSuffix())
+    + (side === 'right' ? ' OPENINRIGHT' : ' OPENINLEFT')
+    + ' TABPOS=' + (position < 0 ? 'last' : position)
+  DOpus.output('[restore] ' + line)
+  var ran = command.runCommand(line)
+  var after = snapshotTabs(lister)
+  var added = []
+  for (var i = 0; i < after.length; i++) {
+    if (!containsTab(before, after[i])) {
+      after[i].update()
+      added.push(after[i])
+    }
+  }
+  var results = /** @type {any} */ (command.results)
+  var newTabs = results && (results.newtabs || results.newTabs)
+  var target = null
+  for (var j = 0; j < added.length; j++) {
+    var tab = added[j]
+    if (samePath(String(tab.path), path) && !!tab.right === (side === 'right')) {
+      if (target) {
+        return { state: 'uncertain', message: '创建了多个匹配标签，保留缓存等待检查' }
+      }
+      target = tab
+    }
+  }
+  if (target && containsTabCollection(newTabs, target)) {
+    target.vars.Set(RESTORE_SLOT_KEY, token + '|' + slot)
+    return { state: 'success', message: '', tab: target }
+  }
+  if (!ran && added.length === 0 && collectionCount(newTabs) === 0) {
+    return { state: 'failed', message: '命令未创建标签，可重试' }
+  }
+  return { state: 'uncertain', message: '标签创建或路径未确认，请检查目标窗口；不会自动重复创建' }
+}
+
+/** @param {any} collection @param {any} tab @returns {boolean} */
+function containsTabCollection(collection, tab) {
+  for (var i = 0; i < collectionCount(collection); i++) {
+    if (String(collection[i]) === String(tab)) {
+      return true
+    }
+  }
+  return false
+}
+
+/** @param {DOpusLister} lister @param {any} entry @param {string} token @returns {boolean} */
+function cleanupInitialTabs(lister, entry, token) {
+  var tabs = snapshotTabs(lister)
   var ok = true
-  var leftStart = firstLeftUsed ? 1 : 0
-  var rightStart = 0
-
-  // 第一条右侧路径：创建右侧窗格及第一个右侧标签页
-  if (left.length > 0 && right.length > 0) {
-    var rightCmd = DOpus.create().command()
-    var leftSource = getSideTab(newLister, 'left')
-    if (leftSource) {
-      rightCmd.setSourceTab(leftSource)
+  for (var i = 0; i < tabs.length; i++) {
+    var tab = tabs[i]
+    if (!tab.vars.Exists(RESTORE_INITIAL_KEY)) {
+      continue
     }
-
-    var rightLine = 'GO "' + right[0] + '"' + newTabSuffix()
-      + ' OPENINRIGHT' + layoutSuffix(entry.dual)
-    DOpus.output('[lister]Right command: ' + rightLine)
-    if (!rightCmd.runCommand(rightLine)) {
+    var initial = JSON.parse(String(tab.vars.Get(RESTORE_INITIAL_KEY)))
+    if (initial.token !== token) {
+      continue
+    }
+    tab.update()
+    if (!samePath(String(tab.path), initial.path)) {
+      // 用户已在默认标签中导航，不再把它当作可丢弃的占位标签。
+      ok = false
+      continue
+    }
+    var side = tab.right ? 'right' : 'left'
+    var safe = false
+    for (var j = 0; j < entry[side].length; j++) {
+      var restored = findSlotTab(lister, token, side + ':' + j)
+      if (restored && !!restored.right === (side === 'right')
+        && samePath(String(restored.path), entry[side][j])) {
+        safe = true
+        break
+      }
+    }
+    if (!safe) {
+      ok = false
+      continue
+    }
+    // 仅当前关闭命令抑制此句柄的事件；不访问已经销毁的 Tab.vars。
+    var cleanupKey = RESTORE_CLEANUP_KEY + '_' + tab
+    checkpoint(entry)
+    try {
+      Script.vars.Set(cleanupKey, true)
+      var command = createCommand(tab)
+      command.runCommand('GO TABCLOSE=' + tab + ',force')
+    } finally {
+      Script.vars.Delete(cleanupKey)
+    }
+    if (containsTab(snapshotTabs(lister), tab)) {
       ok = false
     }
-    newLister.update()
-    rightStart = 1
-  } else if (left.length === 0) {
-    rightStart = 1
   }
+  return ok
+}
 
-  // 恢复剩余的左侧标签页
-  for (var i = leftStart; i < left.length; i++) {
-    var leftCmd = DOpus.create().command()
-    var leftTab = getSideTab(newLister, 'left')
-    if (leftTab) {
-      leftCmd.setSourceTab(leftTab)
-    }
-
-    var leftLine = 'GO "' + left[i] + '"' + newTabSuffix() + ' OPENINLEFT'
-    DOpus.output('[lister]Left tab: ' + leftLine)
-    if (!leftCmd.runCommand(leftLine)) {
+/** @param {DOpusLister} lister @param {any} entry @param {string} token @returns {boolean} */
+function restoreWindowState(lister, entry, token) {
+  var source = getSideTab(lister, 'left')
+  if (!source) {
+    return false
+  }
+  var layout = entry.dual === 2 ? 'horiz' : entry.dual === 1 ? 'vert' : 'off'
+  createCommand(source).runCommand('SET DUAL=' + layout)
+  lister.update()
+  var ok = Number(lister.dual) === entry.dual
+  var sides = ['left', 'right']
+  for (var s = 0; s < sides.length; s++) {
+    var side = sides[s]
+    var tabs = getListerTabs(lister, side)
+    if (collectionCount(tabs) !== entry[side].length) {
       ok = false
     }
-    newLister.update()
-  }
-
-  // 恢复剩余的右侧标签页
-  for (var j = rightStart; j < right.length; j++) {
-    var rightTabCmd = DOpus.create().command()
-    var rightTab = getSideTab(newLister, 'right')
-    if (rightTab) {
-      rightTabCmd.setSourceTab(rightTab)
+    for (var i = 0; i < entry[side].length; i++) {
+      var target = findSlotTab(lister, token, side + ':' + i)
+      if (!target || !tabs[i] || String(tabs[i]) !== String(target)
+        || !samePath(String(target.path), entry[side][i]) || !!target.right !== (side === 'right')) {
+        ok = false
+      }
     }
-
-    var rightTabLine = 'GO "' + right[j] + '"' + newTabSuffix()
-      + ' OPENINRIGHT' + layoutSuffix(entry.dual)
-    DOpus.output('[lister]Right tab: ' + rightTabLine)
-    if (!rightTabCmd.runCommand(rightTabLine)) {
-      ok = false
-    }
-    newLister.update()
-  }
-
-  // 恢复活动标签页；NO_FOCUS_RECOVERED_TAB 为 true 时不抢焦点
-  if (!noFocusRecoveredTab() && entry.active) {
-    if (!activateRestoredTab(newLister, entry.active)) {
-      // 活动标签恢复失败不应把整个窗口标记为失败
-      DOpus.output('[lister]活动标签页恢复失败，但窗口标签页已恢复', true)
+    var selected = entry.visible && entry.visible[side]
+    if (typeof selected === 'number' && selected >= 0) {
+      ok = activateRestoredTab(lister, { side: side, index: selected, path: entry[side][selected] }) && ok
     }
   }
-
+  if (entry.active) {
+    ok = activateRestoredTab(lister, entry.active) && ok
+    createCommand(source).runCommand('SET SOURCE=' + entry.active.side)
+    lister.update()
+    var active = findSlotTab(lister, token, entry.active.side + ':' + entry.active.index)
+    ok = !!active && String(lister.activeTab) === String(active) && ok
+  }
   return ok
 }
 
@@ -664,7 +994,7 @@ function restoreListerEntry(cmd, entry) {
  * 恢复一个缓存条目
  * @param {DOpusCommand} cmd
  * @param {any} entry
- * @returns {boolean}
+ * @returns {any}
  */
 function restoreCacheEntry(cmd, entry) {
   if (entry.type === 'tab') {
@@ -675,7 +1005,42 @@ function restoreCacheEntry(cmd, entry) {
   }
 
   DOpus.output('未知缓存类型: ' + entry.type, true)
-  return false
+  return recoveryResult('failed', 0, 0, '无效缓存，请在管理器中删除')
+}
+
+/** @param {DOpusCommand} command @param {string} id @returns {any} */
+function recoverCacheId(command, id) {
+  var lock = RESTORE_LOCK_PREFIX + id
+  if (Script.vars.Exists(lock)) {
+    return recoveryResult('skipped', 0, 0, '该记录正在恢复')
+  }
+  Script.vars.Set(lock, true)
+  var entry = null
+  try {
+    var cache = getCache()
+    var index = findCacheId(cache, id)
+    if (index < 0) {
+      return recoveryResult('skipped', 0, 0, '记录已被删除或裁剪')
+    }
+    entry = parseCacheEntry(cache[index])
+    var result = restoreCacheEntry(command, entry)
+    if (result.state === 'success') {
+      updateCacheEntry(id, null)
+    }
+    return result
+  } catch (e) {
+    // 执行前已写入 opening。异常时保留该状态，禁止未经核对的再次创建。
+    return recoveryResult('uncertain', 0, 0, '恢复中断，缓存及进度已保留: ' + String(e))
+  } finally {
+    Script.vars.Delete(lock)
+  }
+}
+
+/** @param {any} result */
+function logRecoveryResult(result) {
+  var text = result.state === 'success' ? '✓ 已恢复' : '恢复状态: ' + result.state
+  DOpus.output(text + '（确认 ' + result.restored + '，未完成 ' + result.failed + '）'
+    + (result.message ? ' ' + result.message : ''), result.state !== 'success' && result.state !== 'skipped')
 }
 
 /**
@@ -705,29 +1070,7 @@ function OnRecoverTab(cmdData) {
   }
 
   var entry = parseCacheEntry(cache[index])
-  cache.erase(index)
-  saveCache(cache)
-
-  if (!entry) {
-    DOpus.output('缓存数据无效，已移除', true)
-    return
-  }
-
-  DOpus.output('恢复缓存 [' + (index - cacheSize) + ']: ' + entry.type)
-
-  var restored = false
-  try {
-    restored = restoreCacheEntry(cmd, entry)
-  } catch (e) {
-    // @ts-ignore
-    DOpus.output('恢复失败: ' + e.message, true)
-  }
-
-  if (restored) {
-    DOpus.output('✓ 已恢复')
-  } else {
-    DOpus.output('✗ 恢复失败，缓存条目已移除', true)
-  }
+  logRecoveryResult(recoverCacheId(cmd, entry.id))
 }
 
 /**
@@ -747,34 +1090,22 @@ function OnClearRecoverTabCache(cmdData) {
 }
 
 /**
- * 获取勾选的缓存索引，按从大到小排序，避免删除时索引偏移
+ * 界面只保存稳定 ID；缓存长度变化不影响用户选中的条目。
  * @param {any} checked
- * @param {number} cacheSize
- * @returns {number[]}
+ * @param {string[]} displayedIds
+ * @returns {string[]}
  */
-function getCheckedCacheIndices(checked, cacheSize) {
-  var indices = []
+function getCheckedCacheIds(checked, displayedIds) {
+  var ids = []
   if (!checked || typeof checked.length !== 'number') {
-    return indices
+    return ids
   }
-
-  for (var displayIndex = 0; displayIndex < checked.length && displayIndex < cacheSize; displayIndex++) {
+  for (var displayIndex = 0; displayIndex < checked.length && displayIndex < displayedIds.length; displayIndex++) {
     if (checked[displayIndex]) {
-      indices.push(cacheSize - 1 - displayIndex)
+      ids.push(displayedIds[displayIndex])
     }
   }
-
-  for (var i = 0; i < indices.length - 1; i++) {
-    for (var j = i + 1; j < indices.length; j++) {
-      if (indices[j] > indices[i]) {
-        var tmp = indices[i]
-        indices[i] = indices[j]
-        indices[j] = tmp
-      }
-    }
-  }
-
-  return indices
+  return ids
 }
 
 /**
@@ -830,7 +1161,7 @@ function pad2(value) {
 function formatCacheChoice(entry, cacheIndex, cacheSize) {
   var indexLabel = '[' + (cacheIndex - cacheSize) + ']'
 
-  if (!entry) {
+  if (!entry || entry.type === 'invalid') {
     return indexLabel + ' [无效缓存]'
   }
 
@@ -845,41 +1176,24 @@ function formatCacheChoice(entry, cacheIndex, cacheSize) {
   }
 
   var time = formatRelativeTime(entry.time)
-  return indexLabel + ' [' + type + '] ' + detail + (time ? '  ' + time : '')
+  return indexLabel + ' [' + type + '] ' + detail
+    + (entry.progress ? '  [未完成/需检查]' : '') + (time ? '  ' + time : '')
 }
 
 /**
  * 恢复勾选的缓存条目
  * @param {DOpusScriptCommandData} cmdData
- * @param {DOpusVector<string>} cache
- * @param {number[]} indices
+ * @param {string[]} ids
  */
-function restoreSelectedEntries(cmdData, cache, indices) {
+function restoreSelectedEntries(cmdData, ids) {
   var cmd = cmdData.func.command
   var success = 0
   var failed = 0
 
-  for (var i = 0; i < indices.length; i++) {
-    var index = indices[i]
-    var entry = parseCacheEntry(cache[index])
-    cache.erase(index)
-    saveCache(cache)
-
-    if (!entry) {
-      DOpus.output('  ✗ 无效缓存，已移除', true)
-      failed++
-      continue
-    }
-
-    var restored = false
-    try {
-      restored = restoreCacheEntry(cmd, entry)
-    } catch (e) {
-      // @ts-ignore
-      DOpus.output('  ✗ 恢复失败: ' + e.message, true)
-    }
-
-    if (restored) {
+  for (var i = 0; i < ids.length; i++) {
+    var result = recoverCacheId(cmd, ids[i])
+    logRecoveryResult(result)
+    if (result.state === 'success') {
       success++
     } else {
       failed++
@@ -891,15 +1205,10 @@ function restoreSelectedEntries(cmdData, cache, indices) {
 
 /**
  * 删除勾选的缓存条目
- * @param {DOpusVector<string>} cache
- * @param {number[]} indices
+ * @param {string[]} ids
  */
-function deleteSelectedEntries(cache, indices) {
-  for (var i = 0; i < indices.length; i++) {
-    cache.erase(indices[i])
-  }
-  saveCache(cache)
-  DOpus.output('✓ 已删除 ' + indices.length + ' 条缓存')
+function deleteSelectedEntries(ids) {
+  DOpus.output('✓ 已删除 ' + deleteCacheIds(ids) + ' 条缓存（已消失的条目跳过）')
 }
 
 /**
@@ -911,9 +1220,12 @@ function OnOpenRecoverTabManager(cmdData) {
     var cache = getCache()
     var maxSize = getMaxCacheSize()
     var choices = []
+    var displayedIds = []
     for (var displayIndex = 0; displayIndex < cache.length; displayIndex++) {
       var cacheIndex = cache.length - 1 - displayIndex
-      choices.push(formatCacheChoice(parseCacheEntry(cache[cacheIndex]), cacheIndex, cache.length))
+      var entry = parseCacheEntry(cache[cacheIndex])
+      choices.push(formatCacheChoice(entry, cacheIndex, cache.length))
+      displayedIds.push(entry.id)
     }
 
     var dlg = cmdData.func.dlg()
@@ -938,24 +1250,23 @@ function OnOpenRecoverTabManager(cmdData) {
     }
 
     if (result === 1) {
-      var restoreIndices = getCheckedCacheIndices(dlg.list, cache.length)
-      if (restoreIndices.length === 0) {
+      var restoreIds = getCheckedCacheIds(dlg.list, displayedIds)
+      if (restoreIds.length === 0) {
         DOpus.dlg().request('请先勾选至少一项', '确定')
         continue
       }
-      restoreSelectedEntries(cmdData, cache, restoreIndices)
+      restoreSelectedEntries(cmdData, restoreIds)
     } else if (result === 2) {
-      var deleteIndices = getCheckedCacheIndices(dlg.list, cache.length)
-      if (deleteIndices.length === 0) {
+      var deleteIds = getCheckedCacheIds(dlg.list, displayedIds)
+      if (deleteIds.length === 0) {
         DOpus.dlg().request('请先勾选至少一项', '确定')
         continue
       }
-      deleteSelectedEntries(cache, deleteIndices)
+      deleteSelectedEntries(deleteIds)
     } else if (result === 3) {
-      var confirm = DOpus.dlg().request('确定清除全部 ' + cache.length + ' 条缓存吗？', '清除|取消')
+      var confirm = DOpus.dlg().request('确定清除当前列表中的 ' + displayedIds.length + ' 条缓存吗？之后新增的记录将保留。', '清除|取消')
       if (confirm) {
-        clearAllTabCache()
-        DOpus.output('✓ 已清除全部关闭标签页缓存')
+        deleteSelectedEntries(displayedIds)
         return
       }
     }
@@ -971,21 +1282,21 @@ function OnCloseTab(closeTabData) {
   if (!tab) {
     return
   }
+  if (Script.vars.Exists(RESTORE_CLEANUP_KEY + '_' + tab)) {
+    return
+  }
 
-  var path = String(tab.path)
+  var path = tab.path ? String(tab.path) : ''
   if (!path) {
     return
   }
 
-  var value = getCache()
-  trimCache(value, true)
-  value.push_back(JSON.stringify({
+  appendCacheEntry({
     type: 'tab',
     path: path,
     right: !!tab.right,
     time: new Date().getTime()
-  }))
-  saveCache(value)
+  })
 }
 
 /**
@@ -1014,17 +1325,18 @@ function OnCloseLister(closeListerData) {
     return
   }
 
-  var value = getCache()
-  trimCache(value, true)
-  value.push_back(JSON.stringify({
+  appendCacheEntry({
     type: 'lister',
     left: left,
     right: right,
-    active: findActiveTab(lister, left, right),
+    active: findActiveTab(lister),
+    visible: {
+      left: findVisibleTab(getListerTabs(lister, 'left')),
+      right: findVisibleTab(getListerTabs(lister, 'right'))
+    },
     dual: getListerDual(lister, right.length > 0),
     time: new Date().getTime()
-  }))
-  saveCache(value)
+  })
 }
 
 /**
