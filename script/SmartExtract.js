@@ -19,13 +19,16 @@ var CONFIG_RENAME_FOLDER = 'RENAME_FOLDER_TO_ARCHIVE'
 var CONFIG_FORCE_UNNEST = 'FORCE_UNNEST'
 var CONFIG_IGNORE_METADATA = 'IGNORE_METADATA'
 
+// Windows ERROR_NO_MORE_FILES：枚举正常结束时也可能返回，不能当作读取失败
+var ERROR_NO_MORE_FILES = 18
+
 /**
  * Called by Directory Opus to initialize the script
  * @param {DOpusScriptInitData} initData 
  */
 function OnInit(initData) {
   initData.name = "SmartExtract"
-  initData.version = "2.6"
+  initData.version = "2.7"
   initData.copyright = "(c) 2024 nyable"
   initData.desc = "智能解压 - 自动避免无意义的文件夹嵌套"
   initData.default_enable = true
@@ -72,6 +75,21 @@ function getConfig() {
  */
 function formatToggle(value) {
   return value ? '开' : '关'
+}
+
+/**
+ * 格式化文件系统错误码，并保留错误码本身便于排查
+ * @param {number} code
+ * @returns {string}
+ */
+function formatFsError(code) {
+  var message = ''
+  try {
+    message = DOpus.fsUtil().getErrorMsg(code)
+  } catch (e) {
+    // 非系统错误码可能没有对应的本地化文本
+  }
+  return (message ? message + ' ' : '') + '(错误码 ' + code + ')'
 }
 
 /**
@@ -318,14 +336,18 @@ function analyzeArchive(archivePath, ignoreMetadata) {
       rootItems.push(item)
     }
 
-    if (dirEnum.error) {
-      DOpus.output('  ✗ 读取失败: ' + DOpus.fsUtil().getErrorMsg(dirEnum.error), true)
-      return
-    }
-
     var count = rootItems.length
 
     if (count === 0) {
+      // 枚举正常结束也可能返回 ERROR_NO_MORE_FILES(18)，不能当作读取失败。
+      // 只有完全没有读到根条目时才根据错误码区分空包、加密包或损坏包；
+      // 已读到条目时继续解压，真实失败由解压命令报告。
+      var readError = Number(dirEnum.error) || 0
+      if (readError && readError !== ERROR_NO_MORE_FILES) {
+        DOpus.output('  ✗ 读取失败: ' + formatFsError(readError), true)
+        return
+      }
+
       if (metadataCount > 0) {
         DOpus.output('  ⚠ 压缩包仅包含系统元数据')
       } else {
@@ -370,6 +392,15 @@ function joinPath(parentPath, name) {
   var path = DOpus.fsUtil().newPath(parentPath)
   path.add(name)
   return pathToString(path)
+}
+
+/**
+ * 转义 DOpus 重命名模式中的特殊字符，避免文件名被当成通配符
+ * @param {string} value
+ * @returns {string}
+ */
+function escapeRenamePattern(value) {
+  return String(value).replace(/([#?|~()\[\]*'])/g, "'$1")
 }
 
 /**
@@ -579,11 +610,42 @@ function executeStrategy(cmd, archivePath, parentPath, strategy) {
     return false
   }
 
-  var renameCmd = 'RENAME FROM="' + oldPath + '" PATTERN="*" TO="' + strategy.newName + '" TYPE=dirs WHENEXISTS=ask NOFILEINFO'
+  // 用 Command.files 指定待重命名文件夹，避免 FROM 路径被当作通配符。
+  cmd.clearFiles()
+  cmd.clearFailed()
+  if (cmd.addFile(oldPath) < 1) {
+    DOpus.output('  ✗ 无法添加待重命名文件夹', true)
+    return false
+  }
+
+  // 防止压缩包名中的 %VAR% 在 TO 参数里被展开
+  try {
+    cmd.setModifier('noexpandenv')
+  } catch (e) {
+    // 旧版本不支持该修饰符时忽略
+  }
+
+  var renameCmd = 'RENAME PATTERN="*" TO="' + escapeRenamePattern(strategy.newName) + '" TYPE=dirs WHENEXISTS=ask NOFILEINFO'
   DOpus.output('  执行重命名...')
 
   var renameResult = cmd.runCommand(renameCmd)
   if (!renameResult) {
+    DOpus.output('  ✗ 重命名失败', true)
+    return false
+  }
+
+  // RunCommand 返回值只表示命令执行过，必须再检查文件系统结果。
+  var targetPath = joinPath(parentPath, strategy.newName)
+  var renamed = false
+  try {
+    var fsUtil = DOpus.fsUtil()
+    renamed = fsUtil.exists(targetPath) && !fsUtil.exists(oldPath)
+  } catch (e) {
+    // 无法检查时以命令返回值和失败标记作为兜底
+    renamed = true
+  }
+
+  if (commandFileFailed(cmd) || !renamed) {
     DOpus.output('  ✗ 重命名失败', true)
     return false
   }

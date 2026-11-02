@@ -65,6 +65,16 @@
 - 解压目标始终是压缩包所在目录，双窗格下不会解压到另一个窗格。
 - `RENAME_FOLDER_TO_ARCHIVE=true` 会直接解压并重命名根文件夹，因此即使 `FORCE_UNNEST=false` 也会取消嵌套。
 
+#### 测试
+
+无需安装项目依赖，使用 Node.js 运行逻辑回归测试：
+
+```sh
+node --test tests/SmartExtract.test.mjs
+```
+
+测试使用模拟的 Opus 对象，覆盖枚举结束码、空包/元数据判断、解压失败检测、重命名结果校验及特殊字符转义，不能代替 Windows Directory Opus 实机验收。
+
 #### 额外依赖
 
 无
