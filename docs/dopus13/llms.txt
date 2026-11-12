@@ -1,0 +1,68 @@
+# Directory Opus 13 Manual
+
+> 文档快照：2026.11.11 · 页面数：975
+> 官方手册的本地整理版索引。来源：https://docs.dopus.com/ 。
+> 提交版链接指向官方在线手册；本地全文见 `llms-full.txt`。
+
+## 使用说明
+
+- [Basic Concepts](https://docs.dopus.com/doku.php?id=basic_concepts): There are a number of concepts in Opus that may be different from other file managers you have used. While we try to avoid the use of jargon or geeky terminology there are some ter
+- [File Operations](https://docs.dopus.com/doku.php?id=file_operations): While Opus has a lot of features, its file management functions are the most important (it is a file manager, after all!). Please see the following sections on the core file manage
+- [FTP](https://docs.dopus.com/doku.php?id=ftp): Directory Opus has a built-in FTP client that lets you access remote FTP servers as if they were local folders. You can copy, rename and delete files, create folders, and even view
+- [Additional Functionality](https://docs.dopus.com/doku.php?id=additional_functionality): This section describes the non-core functionality that Opus provides - that is, functions that aren't directly related to everyday file management tasks, including:
+
+## 配置
+
+- [Preferences](https://docs.dopus.com/doku.php?id=preferences): The Preferences dialog is the main interface for configuring Directory Opus. Almost all the options that control how Opus looks and behaves can be found in here.
+- [Customize](https://docs.dopus.com/doku.php?id=customize): The Customize system is used to configure the toolbars, menus and hotkeys in Directory Opus. All the toolbars in Opus are configurable - you can edit the supplied ones or create yo
+- [File Types](https://docs.dopus.com/doku.php?id=file_types): File types are the set of registered types that are used to group files by file extension, throughout the system. For example, all files that end with .txt are said to be of type T
+
+## 编程
+
+- [Scripting](https://docs.dopus.com/doku.php?id=scripting): The Directory Opus scripting interface lets you write scripts using any installed ActiveX-scripting language. This allows scripts to be written in common languages which you may al
+- [Script Functions](https://docs.dopus.com/doku.php?id=scripting:script_functions): Script Functions are defined directly in a button or menu - they provide a third type of button function alongside Standard Function and MS-DOS Batch Function .
+- [Script Add-ins](https://docs.dopus.com/doku.php?id=scripting:script_add-ins): Script Add-ins are script files that are installed in the Opus Script Addins folder (you can find this folder by typing /dopusdata/Script AddIns into the location field). Script ad
+- [Rename Scripts](https://docs.dopus.com/doku.php?id=scripting:rename_scripts): This is by far the most powerful, but also most complicated, feature of the Advanced Rename dialog. You can write a rename script that gives you complete control over the outcome o
+- [Script Dialogs](https://docs.dopus.com/doku.php?id=scripting:script_dialogs): Scripts are able to define free-form dialogs in much the same way that “proper” Windows software can, using many of the standard Windows controls.
+- [Evaluator](https://docs.dopus.com/doku.php?id=evaluator): The evaluator is a simple parsing engine that understands basic mathematical operations, boolean logic and provides a number of functions to perform number, string and date manipul
+
+## 脚本参考
+
+- [Scripting Objects](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects): Scripts can interact with Opus using a number of different objects. For example, the Lister object represents a physical Lister window, providing information about that Lister to t
+- [Scripting Events](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_events): Events are functions in a script file that are called by Opus at various times. There are three main classes of events:
+- [Evaluator Functions](https://docs.dopus.com/doku.php?id=reference:evaluator): The evaluator is a simple parsing engine that understands basic mathematical operations, boolean logic and provides a number of functions to perform number, string and date manipul
+- [Command Reference](https://docs.dopus.com/doku.php?id=reference:command_reference): Toolbar buttons, menu items and hotkeys are constructed from one or more commands. There are two main types of commands, or instructions: internal and external.
+
+## 常用对象
+
+- [DOpus](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:dopus): The DOpus object is one of the two global script objects provided by Opus, and is available to all scripts. It provides various helper methods, and collections that let you access 
+- [Script](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:script): The Script object is one of the two global script objects provided by Opus. This object is provided to script addins when their various event handlers are invoked (other than for t
+- [Lister](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:lister): The Lister object represents an open Lister window. A collection of currently open Lister objects is available from the DOpus .listers property, and if a command results in a new L
+- [Tab](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:tab): The Tab object represents a folder tab in a Lister (even if the tab control isn't currently displayed, a Lister always has at least one open tab). You can obtain a collection of Ta
+- [Item](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:item): The Item object represents a file or folder displayed in a tab. You can obtain a collection of Item objects from the various methods of the Tab object. A collection of Item objects
+- [Func](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:func): The Func object is passed to a script when it is invoked via a command. In a script function , it is passed to the OnClick method as the ClickData .func property, and in a script a
+- [Command](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:command): The Command object is used by a script to run commands. Any internal or external command that you can run from a button or hotkey can be run from a script, and a script can even ru
+- [Dialog](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:dialog): The Dialog object allows you to display dialogs that prompt the user for confirmation, allow them to input text strings or passwords, and select checkbox options or choose from a d
+- [Vector](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:vector): The Vector object is provided to address some short-comings in ActiveX scripting's array support. Some languages have better support than others for arrays, but the languages aren'
+- [Map](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:map): The Map object is an associative container . It is similar to an array or vector (e.g. Vector ) in that it can store one or more objects, but has the advantage of using a dictionar
+- [Path](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_objects:path): The Path object represents a file or folder path. Many objects have properties that return a Path - for example, Tab .path returns the current folder in a tab as a Path object. You
+
+## 常用事件
+
+- [OnClick](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_events:onclick): The OnClick event is the main entry point for a script function .
+- [OnInit](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_events:oninit): The OnInit event is called once for each script add-in to initialize it. The event will be called on program startup, and also if a script is added or edited while Opus is already 
+- [OnAddCommands](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_events:onaddcommands): The OnAddCommands event is called to allow your script add-in to add internal commands . Call the AddCmdData .AddCommand method once for each command you wish to add.
+- [OnAddColumns](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_events:onaddcolumns): The OnAddColumns event is called to allow your script add-in to add columns . Call the AddColData .AddColumn method once for each column you wish to add.
+- [OnGetNewName](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_events:ongetnewname): The OnGetNewName event is one of the three alternate entry points for rename scripts . The other two events - Rename_GetNewName and Rename_GetNewName2 , are deprecated and should o
+- [OnBeforeFolderChange](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_events:onbeforefolderchange): The OnBeforeFolderChange event can be implemented by a script add-in to receive notification before a new folder is read in a tab. Use the OnAfterFolderChange event if you want not
+- [OnDoubleClick](https://docs.dopus.com/doku.php?id=reference:scripting_reference:scripting_events:ondoubleclick): The OnDoubleClick event can be implemented by a script add-in to receive notification when the user double-clicks on a file or folder in a tab.
+
+## 其他参考
+
+- [Rename Macro Language](https://docs.dopus.com/doku.php?id=reference:rename_macro_language): Although you don’t need to understand the rename macro language (using the macro builder is much easier!), it’s described here for reference.
+- [Wildcard Reference](https://docs.dopus.com/doku.php?id=reference:wildcard_reference): There are two types of wildcard (pattern matching) systems used in Opus.
+- [Textual Filters](https://docs.dopus.com/doku.php?id=reference:textual_filters): TOBEDONE
+- [DOpusRT Reference](https://docs.dopus.com/doku.php?id=reference:dopusrt_reference): DOpusRT is a separate program ( dopusrt.exe ) that performs various support functions for Directory Opus:
+- [Status Bar Codes](https://docs.dopus.com/doku.php?id=reference:status_bar_codes): The information displayed in the status bar at the bottom of a Lister can be configured with a number of different codes. The information that can be displayed includes:
+- [Metadata Keywords](https://docs.dopus.com/doku.php?id=reference:metadata_keywords): There are several functions that use keywords to represent certain metadata, or file information, elements - for example, file name, size, artist, bit rate, etc. There are two sepa
+- [Icon Sets](https://docs.dopus.com/doku.php?id=reference:icon_sets): The Icon Set system allows you to create a custom icon set that can “drop in” and replace, or augment, the internal set of toolbar icons. A list of installed icon sets can be viewe

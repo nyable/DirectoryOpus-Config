@@ -1,0 +1,14 @@
+# Local-only generated manual text (see docs/dopus13/README.md)
+docs/dopus13/manual/
+docs/dopus13/_pilot/
+docs/dopus13/.cache/
+docs/dopus13/INDEX.local.md
+docs/dopus13/SCRIPTING.local.md
+docs/dopus13/llms-local.txt
+docs/dopus13/llms-full.txt
+docs/dopus13/reference/*.local.md
+
+# Python tooling
+tools/dopus_docs_scraper/.venv/
+tools/dopus_docs_scraper/__pycache__/
+__pycache__/

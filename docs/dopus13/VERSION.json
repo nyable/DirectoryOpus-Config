@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "product": "Directory Opus",
+  "edition": "13",
+  "version": "2026.11.11",
+  "snapshot": "2026-11-11",
+  "source": "https://docs.dopus.com",
+  "generated_at": "2026-11-11T13:38:59+00:00",
+  "last_checked": "2026-11-11T14:06:00+00:00",
+  "pages": 975,
+  "failed": 0,
+  "scraper_version": "1.0.0",
+  "history": "history/2026-11-11.json",
+  "manifest_sha256": "4e61824cc8fbc3740ef8a8a18a546868dc333d92c43a75d61985e8017f626436"
+}
