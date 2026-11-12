@@ -8,7 +8,7 @@
 - 机器可读版本：[`VERSION.json`](VERSION.json)
 - 变更记录：[`CHANGELOG.md`](CHANGELOG.md)
 - 抓取工具：[`tools/dopus_docs_scraper`](../../tools/dopus_docs_scraper/)
-- Agent Skill：[`.agents/skills/dopus-manual/SKILL.md`](../../.agents/skills/dopus-manual/SKILL.md)
+- OpenCode Skill：[`.opencode/skills/dopus-manual/SKILL.md`](../../.opencode/skills/dopus-manual/SKILL.md)
 
 > 版本说明：官方手册没有独立的语义版本号，因此本地使用**日期快照版本**。`VERSION.json` 中的 `scraper_version` 是抓取工具版本，不是 Opus 软件版本。
 
@@ -126,15 +126,15 @@ python tools/dopus_docs_scraper/scrape.py --validate
 
 > 注意：`CHANGELOG.md` 记录的是**本地文档快照**的变化，不是 Directory Opus 软件发布说明。官方 wiki 的发布历史页只到 13.2，且该页自己标注为 outdated；更完整的版本发布说明在官方论坛。
 
-## Agent Skill
+## OpenCode Skill
 
-仓库内提供了一个项目级 Skill，放在跨 Agent 的通用目录 `.agents/skills/` 下：
+仓库内提供了一个项目级 Skill：
 
 ```text
-.agents/skills/dopus-manual/SKILL.md
+.opencode/skills/dopus-manual/SKILL.md
 ```
 
-该目录遵循 Agent Skills 约定，OpenCode、Codex、Cursor、GitHub Copilot 等兼容客户端都可以发现。它会在处理 Directory Opus 13 脚本、命令、Evaluator、重命名宏、脚本加载项等问题时，引导代理先查本地手册快照，再引用官方链接。Skill 依赖 `manual/` 全文；如果新克隆仓库还没有生成全文，Skill 会提示先运行抓取器，或改用 `INDEX.md` 的官方链接。
+它会在处理 Directory Opus 13 脚本、命令、Evaluator、重命名宏、脚本加载项等问题时，引导代理先查本地手册快照，再引用官方链接。Skill 依赖 `manual/` 全文；如果新克隆仓库还没有生成全文，Skill 会提示先运行抓取器，或改用 `INDEX.md` 的官方链接。
 
 ## 内容说明
 

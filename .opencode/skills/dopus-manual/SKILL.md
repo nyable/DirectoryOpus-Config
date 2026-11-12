@@ -11,7 +11,7 @@ metadata:
 
 This skill gives you a local snapshot of the official Directory Opus 13 manual and a reliable lookup workflow. Prefer the local manual over guessing, and cite the official URL in your answer.
 
-All paths below are relative to the repository root (the directory containing `docs/dopus13/VERSION.json`). If your working directory is not the repository root, locate that directory first. Do not resolve these paths relative to the skill directory.
+All paths below are relative to the repository root.
 
 ## 1. Check the snapshot first
 
