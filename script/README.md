@@ -61,7 +61,7 @@
 补充说明：
 
 - 选中的普通文件夹或非压缩包（不在 `Archives` 文件类型组中）会被跳过，不会执行解压。
-- 如果重命名所需的原根文件夹或目标名称已经存在，会自动回退为“解压到子文件夹”，避免重命名已有目录。
+- 解压前会检查实际目标路径。存在同名项目时弹出“覆盖并继续 / 解压到新文件夹 / 取消”，不会静默覆盖；选择新文件夹时使用 `CreateFolder` 创建唯一目录后再解压。
 - 解压目标始终是压缩包所在目录，双窗格下不会解压到另一个窗格。
 - `RENAME_FOLDER_TO_ARCHIVE=true` 会直接解压并重命名根文件夹，因此即使 `FORCE_UNNEST=false` 也会取消嵌套。
 
@@ -295,3 +295,19 @@ node --test tests/RecoverCloseTab.test.mjs
 
 1. 需要[yt-dlp](https://github.com/yt-dlp/yt-dlp)
 
+## 测试与检查
+
+仓库根目录提供统一的 Node/Python 检查入口：
+
+```bash
+npm test
+npm run check
+```
+
+`npm run check` 会执行脚本语法检查、Node 回归测试、Scraper 链接校验和 `.dcf` 同步检查。Python 依赖不在全局环境时，可通过 `PYTHON` 指定虚拟环境解释器：
+
+Windows 实机验收项见 [`tests/DOpus-checklist.md`](../tests/DOpus-checklist.md)。
+
+```bash
+PYTHON=.venv/bin/python npm run check
+```

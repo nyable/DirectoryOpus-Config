@@ -777,33 +777,57 @@ function ParseFormatList(output) {
 function CreateTempPaths(shell) {
   try {
     var fsUtil = DOpus.fsUtil()
-    // 实际 API 参数顺序为 suffix, prefix（类型声明文件中的参数名有误）
-    var outPath = String(fsUtil.getTempFilePath('.txt', 'ytdlp_out_'))
-    var errPath = String(fsUtil.getTempFilePath('.txt', 'ytdlp_err_'))
-    if (outPath && errPath &&
-      outPath !== 'undefined' && errPath !== 'undefined' &&
-      outPath !== 'null' && errPath !== 'null') {
-      return { outPath: outPath, errPath: errPath }
+    // GetTempDirPath 返回的目录由 Opus 在 lifetime 后自动回收。
+    var tempDir = String(fsUtil.getTempDirPath(60))
+    if (tempDir && tempDir !== 'undefined' && tempDir !== 'null') {
+      tempDir = tempDir.replace(/[\\\/]+$/, '')
+      return {
+        outPath: tempDir + '\\out.txt',
+        errPath: tempDir + '\\err.txt',
+        fallback: false
+      }
     }
   } catch (e) {
     // 回退到 %TEMP%
   }
 
-  var tempDir = ''
+  var fallbackDir = ''
   try {
-    tempDir = String(shell.ExpandEnvironmentStrings('%TEMP%'))
+    fallbackDir = String(shell.ExpandEnvironmentStrings('%TEMP%'))
   } catch (e) {
-    tempDir = ''
+    fallbackDir = ''
   }
-  if (!tempDir || tempDir === '%TEMP%') {
-    tempDir = '.'
+  if (!fallbackDir || fallbackDir === '%TEMP%') {
+    fallbackDir = '.'
   }
-  tempDir = tempDir.replace(/[\\\/]+$/, '')
+  fallbackDir = fallbackDir.replace(/[\\\/]+$/, '')
 
   var stamp = new Date().getTime() + '_' + Math.floor(Math.random() * 1000000000)
   return {
-    outPath: tempDir + '\\ytdlp_out_' + stamp + '.txt',
-    errPath: tempDir + '\\ytdlp_err_' + stamp + '.txt'
+    outPath: fallbackDir + '\\ytdlp_out_' + stamp + '.txt',
+    errPath: fallbackDir + '\\ytdlp_err_' + stamp + '.txt',
+    fallback: true
+  }
+}
+
+/**
+ * 旧版本回退到 %TEMP% 时没有自动回收，尽力删除临时文件。
+ * @param {{outPath: string, errPath: string, fallback: boolean}} tempPaths
+ */
+function CleanupTempPaths(tempPaths) {
+  if (!tempPaths || !tempPaths.fallback) {
+    return
+  }
+  try {
+    var fso = new ActiveXObject('Scripting.FileSystemObject')
+    if (fso.FileExists(tempPaths.outPath)) {
+      fso.DeleteFile(tempPaths.outPath, true)
+    }
+    if (fso.FileExists(tempPaths.errPath)) {
+      fso.DeleteFile(tempPaths.errPath, true)
+    }
+  } catch (e) {
+    // 清理失败不影响下载结果
   }
 }
 
@@ -859,6 +883,7 @@ function RunProcess(executable, args, timeoutMs) {
     exec = shell.Exec(commandLine)
   } catch (e) {
     result.error = GetErrorMessage(e)
+    CleanupTempPaths(tempPaths)
     return result
   }
 
@@ -907,6 +932,7 @@ function RunProcess(executable, args, timeoutMs) {
     result.returncode = isFinite(code) ? code : -1
   }
 
+  CleanupTempPaths(tempPaths)
   return result
 }
 
@@ -1209,6 +1235,17 @@ function GetOutputDirectory(cmdData) {
   }
   if (!exists) {
     ShowError(cmdData, '当前目录不可用', '请在本地文件系统标签页中运行 YtDlpDownload：' + outputDir)
+    return null
+  }
+
+  var pathType = ''
+  try {
+    pathType = String(DOpus.fsUtil().pathType(outputDir)).toLowerCase()
+  } catch (e) {
+    pathType = ''
+  }
+  if (pathType !== 'filesys') {
+    ShowError(cmdData, '当前目录不是本地文件系统', 'yt-dlp 只能写入本地目录，请在普通文件系统标签页中运行：' + outputDir)
     return null
   }
 

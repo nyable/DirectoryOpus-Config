@@ -77,6 +77,13 @@ function createContext(options = {}) {
       },
       fsUtil() {
         return fsUtil
+      },
+      dlg() {
+        return {
+          request() {
+            return options.request ? options.request.apply(null, arguments) : 1
+          }
+        }
       }
     }
   }
@@ -582,4 +589,76 @@ test('executeStrategy: setModifier 不可用时仍能重命名', () => {
   })
 
   assert.equal(ok, true)
+})
+
+test('detectStrategyConflict: sub checks the archive-named folder', () => {
+  const { context } = createContext({ existing: ['/playground/测试'] })
+  const result = context.detectStrategyConflict(
+    { action: 'sub', needRename: false, oldName: '', newName: '' },
+    '/playground',
+    '测试',
+    { rootNames: [] }
+  )
+  assert.equal(result.hasConflict, true)
+  assert.equal(result.paths.join('|'), '/playground/测试')
+})
+
+test('detectStrategyConflict: direct checks every root name', () => {
+  const { context } = createContext({ existing: ['/playground/b.txt'] })
+  const result = context.detectStrategyConflict(
+    { action: 'direct', needRename: false, oldName: '', newName: '' },
+    '/playground',
+    '测试',
+    { rootNames: ['a.txt', 'b.txt'] }
+  )
+  assert.equal(result.hasConflict, true)
+  assert.equal(result.paths.join('|'), '/playground/b.txt')
+})
+
+test('detectStrategyConflict: an explicit destination skips preflight', () => {
+  const { context } = createContext({ existing: ['/playground/测试'] })
+  const result = context.detectStrategyConflict(
+    { action: 'direct', needRename: false, oldName: '', newName: '', destinationPath: '/playground/测试 (2)' },
+    '/playground',
+    '测试',
+    { rootNames: ['a.txt'] }
+  )
+  assert.equal(result.hasConflict, false)
+})
+
+test('executeStrategy: replace and skip policies produce explicit WHENEXISTS', () => {
+  const { context } = createContext()
+  const replace = makeCommand({ onRun: () => 1 })
+  context.executeStrategy(replace.cmd, 'C:/playground/测试.zip', '/playground', {
+    action: 'direct', needRename: false, oldName: '', newName: '', description: 'direct'
+  }, 'replace')
+  assert.deepEqual(replace.commands, ['COPY EXTRACT QUEUE=none WHENEXISTS=replace,merge'])
+
+  const skip = makeCommand({ onRun: () => 1 })
+  context.executeStrategy(skip.cmd, 'C:/playground/测试.zip', '/playground', {
+    action: 'direct', needRename: false, oldName: '', newName: '', description: 'direct'
+  }, 'skip')
+  assert.deepEqual(skip.commands, ['COPY EXTRACT QUEUE=none WHENEXISTS=skip'])
+})
+
+test('makeUniqueFolderName: finds the next free suffix', () => {
+  const { context } = createContext({ existing: ['/playground/测试 (2)', '/playground/测试 (3)'] })
+  assert.equal(context.makeUniqueFolderName('/playground', '测试'), '测试 (4)')
+})
+
+test('createDestinationFolder: verifies the folder exists after CreateFolder', () => {
+  const { context, existing } = createContext()
+  const { cmd, commands } = makeCommand({
+    onRun(line) {
+      if (line === 'CreateFolder NAME="/playground/新建"') existing.add('/playground/新建')
+      return 1
+    }
+  })
+  assert.equal(context.createDestinationFolder(cmd, '/playground/新建'), true)
+  assert.deepEqual(commands, ['CreateFolder NAME="/playground/新建"'])
+})
+
+test('promptExtractConflict: returns the selected three-button index', () => {
+  const { context } = createContext({ request: () => 2 })
+  assert.equal(context.promptExtractConflict(['/playground/a']), 2)
 })

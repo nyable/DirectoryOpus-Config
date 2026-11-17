@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import posixpath
 import re
 import sys
@@ -236,7 +237,8 @@ def build_toc_tree(entries: Iterable[tuple[int, str, str]]) -> list[TocNode]:
     roots: list[TocNode] = []
     stack: list[tuple[int, list[TocNode]]] = [(0, roots)]
     for level, page, label in entries:
-        while stack and stack[-1][0] >= level:
+        # 目录从 level 0 开始时不能把根哨兵弹掉，否则 stack[-1] 越界。
+        while len(stack) > 1 and stack[-1][0] >= level:
             stack.pop()
         children: list[TocNode] = []
         node = TocNode(page=page, label=label, children=children)
@@ -1052,8 +1054,26 @@ class Converter:
 # ---------------------------------------------------------------------------
 
 
+SAFE_PAGE_ID = re.compile(r"^[A-Za-z0-9_.:-]+$")
+
+
+def validate_page_id(page_id: str) -> None:
+    """Reject IDs that could escape docs/dopus13/manual when converted to a path."""
+    if not page_id or not SAFE_PAGE_ID.fullmatch(page_id):
+        raise ValueError(f"unsafe page id: {page_id!r}")
+    if any(part in ("", ".", "..") for part in page_id.split(":")):
+        raise ValueError(f"unsafe page id: {page_id!r}")
+
+
 def page_output_path(page_id: str) -> str:
-    return "manual/" + page_id.replace(":", "/") + ".md"
+    validate_page_id(page_id)
+    relative = "manual/" + page_id.replace(":", "/") + ".md"
+    target = (DOCS_ROOT / relative).resolve()
+    try:
+        target.relative_to(MANUAL_DIR.resolve())
+    except ValueError as exc:
+        raise ValueError(f"page id escapes manual directory: {page_id!r}") from exc
+    return relative
 
 
 def write_text(path: Path, text: str) -> None:
@@ -1438,6 +1458,23 @@ def table_cell(value) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ").strip()
 
 
+SUMMARY_OBJECT_LINK = re.compile(r"\]\((\.\./scripting_objects/[^)]+)\)")
+
+
+def rewrite_summary_links(text: str) -> str:
+    """Point argument/return links at the generated manual from reference/*.md."""
+    def replace(match: re.Match[str]) -> str:
+        target = match.group(1)
+        path, separator, anchor = target.partition("#")
+        name = path.rsplit("/", 1)[-1]
+        rewritten = "../manual/reference/scripting_reference/scripting_objects/" + name
+        if separator:
+            rewritten += "#" + anchor
+        return "](" + rewritten + ")"
+
+    return SUMMARY_OBJECT_LINK.sub(replace, str(text))
+
+
 def generate_summary_table(kind: str, mode: str) -> str:
     pages = load_pages()
     if mode == "official":
@@ -1476,8 +1513,8 @@ def generate_summary_table(kind: str, mode: str) -> str:
         for page in sorted(items, key=lambda item: item["title"].lower()):
             rows.append(
                 f"| [{page['title']}]({link_fn(page['id'])}) | "
-                f"{table_cell(page.get('argument', ''))} | "
-                f"{table_cell(page.get('return', ''))} | "
+                f"{table_cell(rewrite_summary_links(page.get('argument', '')))} | "
+                f"{table_cell(rewrite_summary_links(page.get('return', '')))} | "
                 f"{table_cell(page.get('summary', '')[:160])} |"
             )
         title = "# 脚本事件汇总"
@@ -2191,10 +2228,66 @@ def run(args: argparse.Namespace) -> int:
     return 0 if not failed else 2
 
 
+def validate_tracked() -> int:
+    """Validate links in committed Markdown without requiring the generated manual/."""
+    pages = load_pages()
+    expected_manual = {
+        str(page["path"]).replace("\\", "/")
+        for page in pages
+        if page.get("path")
+    }
+    skip_names = {"manual", "_pilot", ".cache"}
+    files = []
+    for dirpath, dirnames, filenames in os.walk(DOCS_ROOT):
+        dirnames[:] = [name for name in dirnames if name not in skip_names]
+        for filename in filenames:
+            if filename.endswith(".md"):
+                files.append(Path(dirpath) / filename)
+    files.sort()
+
+    bad_links = 0
+    issues: list[str] = []
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for match in re.finditer(r"\]\(([^)]+)\)", text):
+            target = urllib.parse.unquote(match.group(1).strip())
+            if target.startswith("#") or re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I):
+                continue
+            target = target.split("#", 1)[0]
+            if not target:
+                continue
+            resolved = Path(os.path.normpath(str(path.parent / target)))
+            relative = None
+            try:
+                relative = str(resolved.relative_to(DOCS_ROOT)).replace("\\", "/")
+            except ValueError:
+                relative = None
+            if relative in expected_manual or resolved.exists():
+                continue
+            bad_links += 1
+            if len(issues) < 80:
+                issues.append(f"LINK {path.relative_to(DOCS_ROOT)} -> {target}")
+
+    print(
+        f"Tracked docs: files={len(files)} bad_links={bad_links}",
+        flush=True,
+    )
+    for issue in issues:
+        print("  " + issue)
+    return 0 if bad_links == 0 else 2
+
+
 def validate() -> int:
     pages = load_pages()
     if not pages:
         print("pages.json is missing or empty.", file=sys.stderr)
+        return 1
+    if not MANUAL_DIR.exists():
+        print(
+            "manual/ is missing. Run --full first, or use --validate-tracked "
+            "to validate committed Markdown only.",
+            file=sys.stderr,
+        )
         return 1
 
     print(f"Validating {len(pages)} pages...", flush=True)
@@ -2317,8 +2410,19 @@ def main() -> int:
     parser.add_argument("--delay", type=float, default=0.25, help="seconds between requests")
     parser.add_argument("--no-index", action="store_true", help="skip index generation")
     parser.add_argument("--validate", action="store_true", help="validate generated pages")
+    parser.add_argument(
+        "--validate-tracked",
+        action="store_true",
+        help="validate links in committed Markdown without manual/",
+    )
     args = parser.parse_args()
 
+    if args.validate_tracked:
+        tracked = validate_tracked()
+        if args.validate:
+            generated = validate()
+            return generated or tracked
+        return tracked
     if args.validate:
         return validate()
     if not args.pilot and not args.full:

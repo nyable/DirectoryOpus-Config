@@ -1350,6 +1350,22 @@ function RefreshCalcTable(dlg, state) {
 }
 
 /**
+ * TSV 单元格转义：防止 Excel 把文件名当公式执行，并保留制表符/换行。
+ * @param {*} value
+ * @returns {string}
+ */
+function escapeTsvCell(value) {
+  var text = String(value === null || value === undefined ? '' : value)
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = "'" + text
+  }
+  if (/[\t\r\n"]/.test(text)) {
+    text = '"' + text.replace(/"/g, '""') + '"'
+  }
+  return text
+}
+
+/**
  * @param {DOpusDialog} dlg
  * @param {HashState} state
  * @param {boolean} all
@@ -1381,9 +1397,9 @@ function CopyCalcResults(dlg, state, all) {
     if (!file) {
       continue
     }
-    var row = [file.name, file.folder]
+    var row = [escapeTsvCell(file.name), escapeTsvCell(file.folder)]
     for (var k = 0; k < state.algorithms.length; k++) {
-      row.push(file.hashes[state.algorithms[k]] || '')
+      row.push(escapeTsvCell(file.hashes[state.algorithms[k]] || ''))
     }
     lines.push(row.join('\t'))
   }

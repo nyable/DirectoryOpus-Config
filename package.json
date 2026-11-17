@@ -1,0 +1,8 @@
+{
+  "name": "directoryopus-config",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/",
+    "check": "node tools/check.mjs"
+  }
+}

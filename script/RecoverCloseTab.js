@@ -13,6 +13,8 @@ var RESTORE_OWNER_KEY = 'RECOVER_TAB_OWNER'
 var RESTORE_SLOT_KEY = 'RECOVER_TAB_SLOT'
 var RESTORE_INITIAL_KEY = 'RECOVER_TAB_INITIAL'
 var RESTORE_CLEANUP_KEY = 'RECOVER_TAB_CLEANUP'
+// 标记只用于抑制脚本自己触发的 TabClose 事件；事件可能晚于 runCommand 返回。
+var RESTORE_CLEANUP_TTL_MS = 10000
 
 // 操作的最大缓存数
 var CONFIG_MAX_CACHE_SIZE = 'MAX_CACHE_SIZE'
@@ -551,7 +553,7 @@ function getNewLister(command) {
     return null
   }
 
-  // 官方文档使用 newlisters；类型声明中为 newListers，两者兼容
+  // 官方文档和类型声明均为 newlisters；保留 newListers 兼容旧类型/旧版本
   var listers = result.newlisters
   if (collectionCount(listers) < 1) {
     listers = result.newListers
@@ -901,8 +903,77 @@ function containsTabCollection(collection, tab) {
   return false
 }
 
+/** @param {any} tab @returns {string} */
+function cleanupMarkerKey(tab) {
+  return RESTORE_CLEANUP_KEY + '_' + tab
+}
+
+/** @param {any} tab */
+function setCleanupMarker(tab) {
+  var marker = {
+    t: new Date().getTime(),
+    p: tab.path ? String(tab.path) : '',
+    r: !!tab.right
+  }
+  Script.vars.Set(cleanupMarkerKey(tab), JSON.stringify(marker))
+}
+
+/**
+ * @param {any} marker
+ * @param {string} path
+ * @param {boolean} right
+ * @param {number} now
+ * @returns {boolean}
+ */
+function cleanupMarkerMatches(marker, path, right, now) {
+  if (!marker || typeof marker !== 'object') {
+    return false
+  }
+  var time = Number(marker.t)
+  if (!isFinite(time) || now - time > RESTORE_CLEANUP_TTL_MS) {
+    return false
+  }
+  return samePath(String(marker.p || ''), String(path)) && !!marker.r === !!right
+}
+
+/**
+ * 清理脚本自己留下、但 OnCloseTab 没有消费掉的过期标记。
+ * 测试和旧环境可能没有 Enumerator，或者 Script.vars 不可枚举，失败时忽略。
+ */
+function clearExpiredCleanupMarkers() {
+  try {
+    if (typeof Enumerator === 'undefined') {
+      return
+    }
+    var now = new Date().getTime()
+    var enumerator = new Enumerator(Script.vars)
+    var names = []
+    for (; !enumerator.atEnd(); enumerator.moveNext()) {
+      names.push(String(enumerator.item()))
+    }
+    for (var i = 0; i < names.length; i++) {
+      if (names[i].indexOf(RESTORE_CLEANUP_KEY + '_') !== 0) {
+        continue
+      }
+      var marker = null
+      try {
+        marker = JSON.parse(String(Script.vars.Get(names[i])))
+      } catch (e) {
+        marker = null
+      }
+      if (!marker || typeof marker !== 'object' || !isFinite(Number(marker.t))
+        || now - Number(marker.t) > RESTORE_CLEANUP_TTL_MS) {
+        Script.vars.Delete(names[i])
+      }
+    }
+  } catch (e) {
+    // 枚举失败不影响恢复流程，OnCloseTab 仍会按 TTL 判断。
+  }
+}
+
 /** @param {DOpusLister} lister @param {any} entry @param {string} token @returns {boolean} */
 function cleanupInitialTabs(lister, entry, token) {
+  clearExpiredCleanupMarkers()
   var tabs = snapshotTabs(lister)
   var ok = true
   for (var i = 0; i < tabs.length; i++) {
@@ -935,15 +1006,11 @@ function cleanupInitialTabs(lister, entry, token) {
       continue
     }
     // 仅当前关闭命令抑制此句柄的事件；不访问已经销毁的 Tab.vars。
-    var cleanupKey = RESTORE_CLEANUP_KEY + '_' + tab
+    // 标记不能在这里立即删除：OnCloseTab 可能晚于 runCommand 返回才触发。
     checkpoint(entry)
-    try {
-      Script.vars.Set(cleanupKey, true)
-      var command = createCommand(tab)
-      command.runCommand('GO TABCLOSE=' + tab + ',force')
-    } finally {
-      Script.vars.Delete(cleanupKey)
-    }
+    setCleanupMarker(tab)
+    var command = createCommand(tab)
+    command.runCommand('GO TABCLOSE=' + tab + ',force')
     if (containsTab(snapshotTabs(lister), tab)) {
       ok = false
     }
@@ -1282,13 +1349,26 @@ function OnCloseTab(closeTabData) {
   if (!tab) {
     return
   }
-  if (Script.vars.Exists(RESTORE_CLEANUP_KEY + '_' + tab)) {
-    return
-  }
 
   var path = tab.path ? String(tab.path) : ''
   if (!path) {
     return
+  }
+
+  var markerKey = cleanupMarkerKey(tab)
+  if (Script.vars.Exists(markerKey)) {
+    var marker = null
+    try {
+      marker = JSON.parse(String(Script.vars.Get(markerKey)))
+    } catch (e) {
+      marker = null
+    }
+    if (marker === true || cleanupMarkerMatches(marker, path, !!tab.right, new Date().getTime())) {
+      Script.vars.Delete(markerKey)
+      return
+    }
+    // 过期或句柄被复用：删除陈旧标记，按正常关闭记录。
+    Script.vars.Delete(markerKey)
   }
 
   appendCacheEntry({

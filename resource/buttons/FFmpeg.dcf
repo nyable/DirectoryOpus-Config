@@ -196,6 +196,11 @@
 			<instruction>var MAIN = &apos;main&apos;</instruction>
 			<instruction>var CRF_TAB_NAME = &apos;tab1&apos;</instruction>
 			<instruction>var ABR_TAB_NAME = &apos;tab2&apos;</instruction>
+			<instruction />
+			<instruction>// libx264 / libx265 的私有参数。两者并不通用，必须按编码器分别传递。</instruction>
+			<instruction>var X264_PARAMS = &apos;keyint=300:min-keyint=1:ref=4:bframes=3:me=umh:scenecut=60:qcomp=0.5:psy-rd=0.3,0:aq-mode=2:aq-strength=0.8:cabac=1:interlaced=0&apos;</instruction>
+			<instruction>var X265_PARAMS = &apos;keyint=300:min-keyint=1:ref=4:bframes=3:scenecut=60:qcomp=0.5:psy-rd=0.3:aq-mode=2:aq-strength=0.8&apos;</instruction>
+			<instruction />
 			<instruction>var CRF = {</instruction>
 			<instruction>  VCODEC: {</instruction>
 			<instruction>    name: &apos;CRF_VCODEC&apos;,</instruction>
@@ -262,12 +267,184 @@
 			<instruction>  },</instruction>
 			<instruction>}</instruction>
 			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * JScript 5.8 没有 String.prototype.trim，使用正则代替。</instruction>
+			<instruction> * @param {*} value</instruction>
+			<instruction> * @returns {string}</instruction>
+			<instruction> */</instruction>
+			<instruction>function trimText(value) {</instruction>
+			<instruction>  return String(value === null || value === undefined ? &apos;&apos; : value).replace(/^\s+|\s+$/g, &apos;&apos;)</instruction>
+			<instruction>}</instruction>
 			<instruction />
 			<instruction>/**</instruction>
-			<instruction> * @param {DOpusClickData} clickData </instruction>
-			<instruction> * @returns </instruction>
+			<instruction> * @param {string} value</instruction>
+			<instruction> * @returns {boolean}</instruction>
 			<instruction> */</instruction>
-			<instruction>function OnClick (clickData) {</instruction>
+			<instruction>function isAbsolutePath(value) {</instruction>
+			<instruction>  var path = String(value)</instruction>
+			<instruction>  return /^[A-Za-z]:[\\/]/.test(path) || /^\\\\/.test(path)</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * Windows 路径比较忽略大小写和分隔符差异。</instruction>
+			<instruction> * @param {string} a</instruction>
+			<instruction> * @param {string} b</instruction>
+			<instruction> * @returns {boolean}</instruction>
+			<instruction> */</instruction>
+			<instruction>function isSamePath(a, b) {</instruction>
+			<instruction>  var left = String(a).replace(/\//g, &apos;\\&apos;).replace(/\\+/g, &apos;\\&apos;)</instruction>
+			<instruction>  var right = String(b).replace(/\//g, &apos;\\&apos;).replace(/\\+/g, &apos;\\&apos;)</instruction>
+			<instruction>  return left.toLowerCase() === right.toLowerCase()</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * @param {*} value</instruction>
+			<instruction> * @returns {number|null}</instruction>
+			<instruction> */</instruction>
+			<instruction>function normalizeCrf(value) {</instruction>
+			<instruction>  var text = trimText(value)</instruction>
+			<instruction>  if (!/^\d+$/.test(text)) {</instruction>
+			<instruction>    return null</instruction>
+			<instruction>  }</instruction>
+			<instruction>  var crf = parseInt(text, 10)</instruction>
+			<instruction>  if (!isFinite(crf) || crf &lt; 0 || crf &gt; 51) {</instruction>
+			<instruction>    return null</instruction>
+			<instruction>  }</instruction>
+			<instruction>  return crf</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * 将 2400、2400k、2.4M 统一成 ffmpeg 的 2400k 形式。</instruction>
+			<instruction> * @param {*} value</instruction>
+			<instruction> * @returns {string|null}</instruction>
+			<instruction> */</instruction>
+			<instruction>function normalizeAbr(value) {</instruction>
+			<instruction>  var text = trimText(value).replace(/\s+/g, &apos;&apos;)</instruction>
+			<instruction>  var kbps = 0</instruction>
+			<instruction>  if (/^\d+$/.test(text) || /^\d+[kK]$/.test(text)) {</instruction>
+			<instruction>    kbps = parseInt(text, 10)</instruction>
+			<instruction>  } else if (/^\d+(\.\d+)?[mM]$/.test(text)) {</instruction>
+			<instruction>    kbps = Math.round(parseFloat(text) * 1000)</instruction>
+			<instruction>  } else {</instruction>
+			<instruction>    return null</instruction>
+			<instruction>  }</instruction>
+			<instruction>  if (!isFinite(kbps) || kbps &lt;= 0) {</instruction>
+			<instruction>    return null</instruction>
+			<instruction>  }</instruction>
+			<instruction>  return String(kbps) + &apos;k&apos;</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * @param {*} value</instruction>
+			<instruction> * @returns {string|null}</instruction>
+			<instruction> */</instruction>
+			<instruction>function normalizeAudioBitrate(value) {</instruction>
+			<instruction>  var text = trimText(value).replace(/\s+/g, &apos;&apos;).toLowerCase()</instruction>
+			<instruction>  if (/^\d+$/.test(text)) {</instruction>
+			<instruction>    return parseInt(text, 10) &gt; 0 ? text + &apos;k&apos; : null</instruction>
+			<instruction>  }</instruction>
+			<instruction>  if (!/^\d+[km]$/.test(text)) {</instruction>
+			<instruction>    return null</instruction>
+			<instruction>  }</instruction>
+			<instruction>  return parseInt(text, 10) &gt; 0 ? text : null</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * 当前命令固定输出 MP4，扩展名必须同步，否则 -f mp4 会写出扩展名与实际格式不一致的文件。</instruction>
+			<instruction> * @param {string} value</instruction>
+			<instruction> * @returns {{path: string, changed: boolean, invalid: boolean}}</instruction>
+			<instruction> */</instruction>
+			<instruction>function normalizeOutputExtension(value) {</instruction>
+			<instruction>  var path = trimText(value)</instruction>
+			<instruction>  if (!path || /[\\\/]$/.test(path)) {</instruction>
+			<instruction>    return { path: &apos;&apos;, changed: false, invalid: true }</instruction>
+			<instruction>  }</instruction>
+			<instruction>  if (!/\.[^\\\/.]+$/.test(path)) {</instruction>
+			<instruction>    // 只是补全扩展名，不需要提示用户改格式。</instruction>
+			<instruction>    return { path: path + &apos;.mp4&apos;, changed: false, invalid: false }</instruction>
+			<instruction>  }</instruction>
+			<instruction>  if (/\.mp4$/i.test(path)) {</instruction>
+			<instruction>    return { path: path, changed: false, invalid: false }</instruction>
+			<instruction>  }</instruction>
+			<instruction>  return { path: path.replace(/\.[^\\\/.]+$/, &apos;.mp4&apos;), changed: true, invalid: false }</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * @param {string} inputDir</instruction>
+			<instruction> * @param {string} inputStem</instruction>
+			<instruction> * @param {*} rawOutput</instruction>
+			<instruction> * @param {string} defaultTimestamp</instruction>
+			<instruction> * @returns {{path: string, extensionChanged: boolean, invalid: boolean}}</instruction>
+			<instruction> */</instruction>
+			<instruction>function resolveOutputPath(inputDir, inputStem, rawOutput, defaultTimestamp) {</instruction>
+			<instruction>  var raw = trimText(rawOutput)</instruction>
+			<instruction>  var output</instruction>
+			<instruction>  if (!raw) {</instruction>
+			<instruction>    output = String(inputDir).replace(/[\\\/]+$/, &apos;&apos;) + &apos;/&apos; + String(inputStem) + defaultTimestamp + &apos;.mp4&apos;</instruction>
+			<instruction>  } else if (isAbsolutePath(raw)) {</instruction>
+			<instruction>    output = raw</instruction>
+			<instruction>  } else {</instruction>
+			<instruction>    output = String(inputDir).replace(/[\\\/]+$/, &apos;&apos;) + &apos;/&apos; + raw</instruction>
+			<instruction>  }</instruction>
+			<instruction />
+			<instruction>  var normalized = normalizeOutputExtension(output)</instruction>
+			<instruction>  return {</instruction>
+			<instruction>    path: normalized.path,</instruction>
+			<instruction>    extensionChanged: normalized.changed,</instruction>
+			<instruction>    invalid: normalized.invalid</instruction>
+			<instruction>  }</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * @param {string} value</instruction>
+			<instruction> * @returns {string}</instruction>
+			<instruction> */</instruction>
+			<instruction>function escapeFilterPath(value) {</instruction>
+			<instruction>  return String(value).replace(/\\/g, &apos;/&apos;).replace(/&apos;/g, &quot;\\&apos;&quot;)</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * 构造 ffmpeg 命令。独立成纯函数，便于用 Node 做参数回归测试。</instruction>
+			<instruction> * @param {{mode: number, codec: string, preset: string, crf: number, abr: string, audioBitrate: string, inputPath: string, outputPath: string, subtitlePath: string, overwrite: boolean}} options</instruction>
+			<instruction> * @returns {string}</instruction>
+			<instruction> */</instruction>
+			<instruction>function buildFfmpegCommand(options) {</instruction>
+			<instruction>  var codec = options.codec === &apos;libx265&apos; ? &apos;libx265&apos; : &apos;libx264&apos;</instruction>
+			<instruction>  var command = FFMPEG_PATH + &apos; -i &quot;&apos; + options.inputPath + &apos;&quot; &apos;</instruction>
+			<instruction />
+			<instruction>  command += &apos; -map_metadata -1 -pix_fmt yuv420p &apos;</instruction>
+			<instruction>  command += &apos; -c:v &apos; + codec + &apos; &apos;</instruction>
+			<instruction>  command += &apos; -preset &apos; + options.preset + &apos; &apos;</instruction>
+			<instruction>  if (codec === &apos;libx265&apos;) {</instruction>
+			<instruction>    command += &apos; -x265-params &quot;&apos; + X265_PARAMS + &apos;&quot; &apos;</instruction>
+			<instruction>  } else {</instruction>
+			<instruction>    command += &apos; -x264-params &quot;&apos; + X264_PARAMS + &apos;&quot; &apos;</instruction>
+			<instruction>  }</instruction>
+			<instruction />
+			<instruction>  if (Number(options.mode) === 0) {</instruction>
+			<instruction>    command += &apos; -crf &apos; + options.crf + &apos; &apos;</instruction>
+			<instruction>  } else {</instruction>
+			<instruction>    command += &apos; -b:v &apos; + options.abr + &apos; &apos;</instruction>
+			<instruction>  }</instruction>
+			<instruction />
+			<instruction>  command += &apos; -c:a aac -b:a &apos; + options.audioBitrate + &apos; &apos;</instruction>
+			<instruction>  command += &apos; -af aresample=async=1000 &apos;</instruction>
+			<instruction>  command += &apos; -metadata comment=&quot;Transcoded by FFMpeg&quot; &apos;</instruction>
+			<instruction>  command += &apos; -f mp4 -movflags +faststart -max_muxing_queue_size 1024 &apos;</instruction>
+			<instruction />
+			<instruction>  if (options.subtitlePath) {</instruction>
+			<instruction>    command += &apos; -filter_complex &quot;subtitles=\&apos;&apos; + escapeFilterPath(options.subtitlePath) + &apos;\&apos;&quot; &apos;</instruction>
+			<instruction>  }</instruction>
+			<instruction />
+			<instruction>  command += (options.overwrite ? &apos; -y &apos; : &apos; -n &apos;) + &apos;&quot;&apos; + options.outputPath + &apos;&quot;&apos;</instruction>
+			<instruction>  return command</instruction>
+			<instruction>}</instruction>
+			<instruction />
+			<instruction>/**</instruction>
+			<instruction> * @param {DOpusClickData} clickData</instruction>
+			<instruction> * @returns</instruction>
+			<instruction> */</instruction>
+			<instruction>function OnClick(clickData) {</instruction>
 			<instruction />
 			<instruction>  var selected = clickData.func.sourceTab.selected</instruction>
 			<instruction>  var fileCount = selected.count</instruction>
@@ -309,73 +486,139 @@
 			<instruction />
 			<instruction>    if (event == &apos;click&apos;) {</instruction>
 			<instruction>      if (control == &apos;bt_confirm&apos;) {</instruction>
-			<instruction>        var mode = dlg.control(&apos;tabs&apos;).value</instruction>
-			<instruction>        var command = FFMPEG_PATH</instruction>
-			<instruction>        var inputPath = dlg.control(INPUT, MAIN).value</instruction>
-			<instruction>        if (!DOpus.fsUtil().exists(inputPath)) {</instruction>
+			<instruction>        var mode = Number(dlg.control(&apos;tabs&apos;).value) === 0 ? 0 : 1</instruction>
+			<instruction>        var tabName = mode === 0 ? CRF_TAB_NAME : ABR_TAB_NAME</instruction>
+			<instruction>        var config = mode === 0 ? CRF : ABR</instruction>
+			<instruction />
+			<instruction>        var inputPath = trimText(dlg.control(INPUT, MAIN).value)</instruction>
+			<instruction>        if (!inputPath || !DOpus.fsUtil().exists(inputPath)) {</instruction>
 			<instruction>          DOpus.dlg().request(&apos;输入文件不存在，请确认&apos;, &apos;确定&apos;)</instruction>
 			<instruction>          continue</instruction>
 			<instruction>        }</instruction>
+			<instruction />
 			<instruction>        var inputItem = DOpus.fsUtil().getItem(inputPath)</instruction>
-			<instruction>        var outputPath = dlg.control(CRF.OUTPUT.name, CRF_TAB_NAME).value</instruction>
-			<instruction>        if (!outputPath) {</instruction>
-			<instruction>          outputPath = inputItem.path + &apos;/&apos; + inputItem.name_stem + DOpus.create().date().format(&apos;A#_yyyyMMdd_HHmmss&apos;) + &apos;.mp4&apos;</instruction>
+			<instruction>        if (!inputItem || inputItem.is_dir) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;请选择一个视频文件&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
 			<instruction>        }</instruction>
 			<instruction />
-			<instruction>        command += &apos; -i &quot;&apos; + inputPath + &apos;&quot; &apos;</instruction>
-			<instruction />
-			<instruction>        var subtitleInput = String(dlg.control(SUBTITLE, MAIN).value)</instruction>
-			<instruction>        if (subtitleInput) {</instruction>
-			<instruction>          subtitleInput = subtitleInput.replace(/\\/g, &apos;/&apos;)</instruction>
+			<instruction>        var rawOutput = dlg.control(config.OUTPUT.name, tabName).value</instruction>
+			<instruction>        var inputStem = inputItem.name_stem ? String(inputItem.name_stem) : &apos;output&apos;</instruction>
+			<instruction>        var resolved = resolveOutputPath(</instruction>
+			<instruction>          String(inputItem.path),</instruction>
+			<instruction>          inputStem,</instruction>
+			<instruction>          rawOutput,</instruction>
+			<instruction>          DOpus.create().date().format(&apos;A#_yyyyMMdd_HHmmss&apos;)</instruction>
+			<instruction>        )</instruction>
+			<instruction>        if (resolved.invalid || !resolved.path) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;输出路径无效，请输入完整的文件路径&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
 			<instruction>        }</instruction>
 			<instruction />
-			<instruction>        if (mode == 0) {</instruction>
-			<instruction>          // CRF</instruction>
-			<instruction>          command += &apos; -map_metadata -1 -pix_fmt yuv420p &apos;</instruction>
-			<instruction>          command += &apos; -vcodec &apos; + dlg.control(CRF.VCODEC.name, CRF_TAB_NAME).label + &apos; &apos;</instruction>
-			<instruction>          command += &apos; -preset &apos; + dlg.control(CRF.PRESET.name, CRF_TAB_NAME).label + &apos; &apos;</instruction>
-			<instruction>          command += &apos;  -x264opts keyint=300:min-keyint=1:ref=4:bframes=3:me=umh:scenecut=60:qcomp=0.5:psy-rd=0.3,0:aq-mode=2:aq-strength=0.8:cabac=1:interlaced=0:crf=&apos; + dlg.control(CRF.CRF.name, CRF_TAB_NAME).value + &apos; &apos;</instruction>
-			<instruction>          command += &apos; -acodec aac &apos;</instruction>
-			<instruction>          command += &apos;  -ab &apos; + dlg.control(CRF.BPS.name, CRF_TAB_NAME).value + &apos; &apos;</instruction>
-			<instruction>          command += &apos; -af aresample=async=1000  &apos;</instruction>
-			<instruction>          command += &apos; -metadata comment=&quot;Transcoded by FFMpeg&quot; &apos;</instruction>
-			<instruction>          command += &apos; -f mp4&apos;</instruction>
-			<instruction>          command += &apos; -movflags +faststart &apos;</instruction>
-			<instruction>          command += &apos; -max_muxing_queue_size 1024 &apos;</instruction>
-			<instruction>          if (subtitleInput) {</instruction>
-			<instruction>            command += &apos; -filter_complex &quot;subtitles=\\\&apos;&apos; + subtitleInput + &apos;\\\&apos;&quot; &apos;</instruction>
+			<instruction>        var outputPath = resolved.path</instruction>
+			<instruction>        if (resolved.extensionChanged) {</instruction>
+			<instruction>          var changeExtension = DOpus.dlg().request(&apos;当前命令固定输出 MP4，是否改为：\n&apos; + outputPath, &apos;确定|取消&apos;, &apos;确认&apos;)</instruction>
+			<instruction>          if (!changeExtension) {</instruction>
+			<instruction>            continue</instruction>
 			<instruction>          }</instruction>
-			<instruction>          command += &apos; -y &quot;&apos; + outputPath + &apos;&quot; &apos;</instruction>
+			<instruction>        }</instruction>
 			<instruction />
-			<instruction>          DOpus.output(&quot;Run command:\n&quot; + command)</instruction>
-			<instruction>          clickData.func.command.runCommand(command)</instruction>
+			<instruction>        if (isSamePath(inputPath, outputPath)) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;输出文件不能与输入文件相同，请修改输出路径&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
+			<instruction>        }</instruction>
 			<instruction />
-			<instruction>        } else if (mode == 1) {</instruction>
-			<instruction>          // ABR</instruction>
-			<instruction>          command += &apos; -map_metadata -1 &apos;</instruction>
-			<instruction>          command += &apos; -pix_fmt yuv420p &apos;</instruction>
-			<instruction>          command += &apos; -vcodec &apos; + dlg.control(ABR.VCODEC.name, ABR_TAB_NAME).label + &apos; &apos;</instruction>
-			<instruction>          command += &apos; -preset &apos; + dlg.control(ABR.PRESET.name, ABR_TAB_NAME).label + &apos; &apos;</instruction>
-			<instruction>          command += &apos; -x264opts keyint=300:min-keyint=1:ref=4:bframes=3:me=umh:scenecut=60:qcomp=0.5:psy-rd=0.3,0:aq-mode=2:aq-strength=0.8:cabac=1:interlaced=0:bitrate=&apos; + dlg.control(ABR.ABR.name, ABR_TAB_NAME).value + &apos; &apos;</instruction>
-			<instruction>          command += &apos; -acodec aac &apos;</instruction>
-			<instruction>          command += &apos; -ab &apos; + dlg.control(ABR.BPS.name, ABR_TAB_NAME).value + &apos; &apos;</instruction>
-			<instruction>          command += &apos; -af aresample=async=1000 &apos;</instruction>
-			<instruction>          // command += &apos; -filter_complex ass=&quot;&apos; + assPath + &apos;&quot;:shaping=complex&apos;</instruction>
-			<instruction>          command += &apos; -metadata comment=&quot;Transcoded by FFMpeg&quot; &apos;</instruction>
-			<instruction>          command += &apos; -f mp4 &apos;</instruction>
-			<instruction>          command += &apos; -movflags +faststart &apos;</instruction>
-			<instruction>          command += &apos; -max_muxing_queue_size 1024 &apos;</instruction>
-			<instruction>          if (subtitleInput) {</instruction>
-			<instruction>            command += &apos; -filter_complex &quot;subtitles=\\\&apos;&apos; + subtitleInput + &apos;\\\&apos;&quot; &apos;</instruction>
+			<instruction>        var overwrite = false</instruction>
+			<instruction>        if (DOpus.fsUtil().exists(outputPath)) {</instruction>
+			<instruction>          var outputItem = null</instruction>
+			<instruction>          try {</instruction>
+			<instruction>            outputItem = DOpus.fsUtil().getItem(outputPath)</instruction>
+			<instruction>          } catch (e) {</instruction>
+			<instruction>            outputItem = null</instruction>
 			<instruction>          }</instruction>
-			<instruction>          command += &apos; -y &quot;&apos; + outputPath + &apos;&quot; &apos;</instruction>
+			<instruction>          if (outputItem &amp;&amp; outputItem.is_dir) {</instruction>
+			<instruction>            DOpus.dlg().request(&apos;输出路径指向一个文件夹，请指定文件名&apos;, &apos;确定&apos;)</instruction>
+			<instruction>            continue</instruction>
+			<instruction>          }</instruction>
+			<instruction>          var overwriteChoice = DOpus.dlg().request(&apos;输出文件已存在，是否覆盖？\n&apos; + outputPath, &apos;覆盖|取消&apos;, &apos;确认&apos;)</instruction>
+			<instruction>          if (!overwriteChoice) {</instruction>
+			<instruction>            continue</instruction>
+			<instruction>          }</instruction>
+			<instruction>          overwrite = true</instruction>
+			<instruction>        }</instruction>
 			<instruction />
-			<instruction>          DOpus.output(&quot;Run command:\n&quot; + command)</instruction>
-			<instruction>          clickData.func.command.runCommand(command)</instruction>
+			<instruction>        var parentPath = &apos;&apos;</instruction>
+			<instruction>        try {</instruction>
+			<instruction>          parentPath = String(DOpus.fsUtil().newPath(outputPath).pathpart)</instruction>
+			<instruction>        } catch (e) {</instruction>
+			<instruction>          parentPath = &apos;&apos;</instruction>
+			<instruction>        }</instruction>
+			<instruction>        if (!parentPath || !DOpus.fsUtil().exists(parentPath)) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;输出目录不存在，请先创建目录&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
+			<instruction>        }</instruction>
+			<instruction>        if (String(DOpus.fsUtil().pathType(parentPath)).toLowerCase() !== &apos;filesys&apos;) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;输出目录不是本地文件系统路径，ffmpeg 无法写入&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
+			<instruction>        }</instruction>
 			<instruction />
+			<instruction>        var codec = String(dlg.control(config.VCODEC.name, tabName).label)</instruction>
+			<instruction>        var preset = String(dlg.control(config.PRESET.name, tabName).label)</instruction>
+			<instruction>        if (preset === &apos;&apos;) {</instruction>
+			<instruction>          preset = &apos;medium&apos;</instruction>
+			<instruction>        }</instruction>
+			<instruction />
+			<instruction>        var crf = normalizeCrf(dlg.control(CRF.CRF.name, CRF_TAB_NAME).value)</instruction>
+			<instruction>        var abr = normalizeAbr(dlg.control(ABR.ABR.name, ABR_TAB_NAME).value)</instruction>
+			<instruction>        var audioBitrate = normalizeAudioBitrate(dlg.control(config.BPS.name, tabName).value)</instruction>
+			<instruction />
+			<instruction>        if (mode === 0 &amp;&amp; crf === null) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;CRF 必须是 0 到 51 之间的整数&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
+			<instruction>        }</instruction>
+			<instruction>        if (mode === 1 &amp;&amp; !abr) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;ABR 必须是正整数，例如 2400 或 2400k&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
+			<instruction>        }</instruction>
+			<instruction>        if (!audioBitrate) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;音频比特率格式不正确，例如 128k&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
+			<instruction>        }</instruction>
+			<instruction />
+			<instruction>        var subtitleInput = trimText(dlg.control(SUBTITLE, MAIN).value)</instruction>
+			<instruction>        if (subtitleInput &amp;&amp; subtitleInput.indexOf(&quot;&apos;&quot;) &gt;= 0) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;字幕路径包含单引号，ffmpeg 滤镜无法可靠转义，请先重命名字幕文件&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
+			<instruction>        }</instruction>
+			<instruction />
+			<instruction>        var command = buildFfmpegCommand({</instruction>
+			<instruction>          mode: mode,</instruction>
+			<instruction>          codec: codec,</instruction>
+			<instruction>          preset: preset,</instruction>
+			<instruction>          crf: crf === null ? 0 : crf,</instruction>
+			<instruction>          abr: abr === null ? &apos;&apos; : abr,</instruction>
+			<instruction>          audioBitrate: audioBitrate,</instruction>
+			<instruction>          inputPath: inputPath,</instruction>
+			<instruction>          outputPath: outputPath,</instruction>
+			<instruction>          subtitlePath: subtitleInput,</instruction>
+			<instruction>          overwrite: overwrite</instruction>
+			<instruction>        })</instruction>
+			<instruction />
+			<instruction>        DOpus.output(&quot;Run command:\n&quot; + command)</instruction>
+			<instruction>        var cmd = clickData.func.command</instruction>
+			<instruction>        try {</instruction>
+			<instruction>          cmd.setModifier(&apos;noexpandenv&apos;)</instruction>
+			<instruction>        } catch (e) {</instruction>
+			<instruction>          // 旧版本不支持该修饰符时忽略</instruction>
+			<instruction>        }</instruction>
+			<instruction>        var result = cmd.runCommand(command)</instruction>
+			<instruction>        if (!result) {</instruction>
+			<instruction>          DOpus.dlg().request(&apos;ffmpeg 未能启动，请检查 FFMPEG_PATH 或输出路径&apos;, &apos;确定&apos;)</instruction>
+			<instruction>          continue</instruction>
 			<instruction>        }</instruction>
 			<instruction />
 			<instruction>        dlg.endDlg()</instruction>
+			<instruction />
 			<instruction>      } else if (control == &apos;bt_close&apos;) {</instruction>
 			<instruction>        dlg.endDlg()</instruction>
 			<instruction>      }</instruction>
@@ -397,7 +640,7 @@
 			<instruction> * @param {*} defaultObj </instruction>
 			<instruction> * @param {string} pName </instruction>
 			<instruction> */</instruction>
-			<instruction>function setupDefault (dlg, defaultObj, pName) {</instruction>
+			<instruction>function setupDefault(dlg, defaultObj, pName) {</instruction>
 			<instruction>  for (var key in defaultObj) {</instruction>
 			<instruction>    var op = defaultObj[key]</instruction>
 			<instruction>    var opName = op.name</instruction>
@@ -416,53 +659,6 @@
 			<instruction>  }</instruction>
 			<instruction>}</instruction>
 			<instruction />
-			<instruction>==SCRIPT RESOURCES</instruction>
-			<instruction>&lt;resources&gt;</instruction>
-			<instruction>	&lt;resource name=&quot;main&quot; type=&quot;dialog&quot;&gt;</instruction>
-			<instruction>		&lt;dialog dragdrop=&quot;yes&quot; height=&quot;198&quot; lang=&quot;chs&quot; width=&quot;270&quot;&gt;</instruction>
-			<instruction>			&lt;control height=&quot;126&quot; name=&quot;tabs&quot; type=&quot;tab&quot; width=&quot;258&quot; x=&quot;6&quot; y=&quot;42&quot;&gt;</instruction>
-			<instruction>				&lt;tabs&gt;</instruction>
-			<instruction>					&lt;tab dialog=&quot;tab1&quot; /&gt;</instruction>
-			<instruction>					&lt;tab dialog=&quot;tab2&quot; /&gt;</instruction>
-			<instruction>				&lt;/tabs&gt;</instruction>
-			<instruction>			&lt;/control&gt;</instruction>
-			<instruction>			&lt;control default=&quot;yes&quot; height=&quot;14&quot; imagelabel=&quot;yes&quot; name=&quot;bt_confirm&quot; title=&quot;开始压制&quot; type=&quot;button&quot; width=&quot;50&quot; x=&quot;74&quot; y=&quot;174&quot; /&gt;</instruction>
-			<instruction>			&lt;control height=&quot;14&quot; name=&quot;bt_close&quot; title=&quot;关闭&quot; type=&quot;button&quot; width=&quot;50&quot; x=&quot;146&quot; y=&quot;174&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;12&quot; name=&quot;input&quot; type=&quot;edit&quot; width=&quot;210&quot; x=&quot;54&quot; y=&quot;6&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;center&quot; height=&quot;12&quot; name=&quot;static1&quot; title=&quot;*视频文件：&quot; type=&quot;static&quot; valign=&quot;center&quot; width=&quot;42&quot; x=&quot;6&quot; y=&quot;6&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;12&quot; name=&quot;subtitle&quot; type=&quot;edit&quot; width=&quot;210&quot; x=&quot;54&quot; y=&quot;24&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;center&quot; height=&quot;12&quot; name=&quot;static2&quot; title=&quot;字幕文件：&quot; type=&quot;static&quot; valign=&quot;center&quot; width=&quot;42&quot; x=&quot;6&quot; y=&quot;24&quot; /&gt;</instruction>
-			<instruction>		&lt;/dialog&gt;</instruction>
-			<instruction>	&lt;/resource&gt;</instruction>
-			<instruction>	&lt;resource name=&quot;tab1&quot; type=&quot;dialog&quot;&gt;</instruction>
-			<instruction>		&lt;dialog height=&quot;100&quot; lang=&quot;chs&quot; title=&quot;CRF恒定画质&quot; width=&quot;180&quot;&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static1&quot; title=&quot;视频编码器&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;10&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static2&quot; title=&quot;CRF&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;28&quot; /&gt;</instruction>
-			<instruction>			&lt;control case=&quot;lower&quot; halign=&quot;left&quot; height=&quot;12&quot; name=&quot;CRF_CRF&quot; title=&quot;23&quot; type=&quot;edit&quot; updown=&quot;yes&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;26&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static3&quot; title=&quot;音频比特率&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;46&quot; /&gt;</instruction>
-			<instruction>			&lt;control edit=&quot;yes&quot; height=&quot;40&quot; max=&quot;50&quot; name=&quot;CRF_VCODEC&quot; type=&quot;combo&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;8&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;12&quot; name=&quot;CRF_BPS&quot; title=&quot;128k&quot; type=&quot;edit&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;44&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static4&quot; title=&quot;预设&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;64&quot; /&gt;</instruction>
-			<instruction>			&lt;control edit=&quot;yes&quot; height=&quot;40&quot; max=&quot;50&quot; name=&quot;CRF_PRESET&quot; type=&quot;combo&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;62&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static5&quot; title=&quot;输出路径&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;82&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;12&quot; name=&quot;CRF_OUTPUT&quot; title=&quot; &quot; type=&quot;edit&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;80&quot; /&gt;</instruction>
-			<instruction>		&lt;/dialog&gt;</instruction>
-			<instruction>	&lt;/resource&gt;</instruction>
-			<instruction>	&lt;resource name=&quot;tab2&quot; type=&quot;dialog&quot;&gt;</instruction>
-			<instruction>		&lt;dialog height=&quot;100&quot; lang=&quot;chs&quot; title=&quot;ABR平均码率&quot; width=&quot;180&quot;&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static2&quot; title=&quot;ABR&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;28&quot; /&gt;</instruction>
-			<instruction>			&lt;control case=&quot;lower&quot; halign=&quot;left&quot; height=&quot;12&quot; name=&quot;ABR_ABR&quot; number=&quot;yes&quot; title=&quot;2400&quot; type=&quot;edit&quot; updown=&quot;yes&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;26&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static3&quot; title=&quot;音频比特率&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;46&quot; /&gt;</instruction>
-			<instruction>			&lt;control edit=&quot;yes&quot; height=&quot;40&quot; max=&quot;50&quot; name=&quot;ABR_VCODEC&quot; type=&quot;combo&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;8&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;12&quot; name=&quot;ABR_BPS&quot; title=&quot;128k&quot; type=&quot;edit&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;44&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static4&quot; title=&quot;预设&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;64&quot; /&gt;</instruction>
-			<instruction>			&lt;control edit=&quot;yes&quot; height=&quot;40&quot; max=&quot;50&quot; name=&quot;ABR_PRESET&quot; type=&quot;combo&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;62&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static5&quot; title=&quot;输出路径&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;82&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;12&quot; name=&quot;ABR_OUTPUT&quot; type=&quot;edit&quot; width=&quot;64&quot; x=&quot;58&quot; y=&quot;80&quot; /&gt;</instruction>
-			<instruction>			&lt;control halign=&quot;left&quot; height=&quot;8&quot; name=&quot;static1&quot; title=&quot;视频编码器&quot; type=&quot;static&quot; valign=&quot;top&quot; width=&quot;36&quot; x=&quot;12&quot; y=&quot;10&quot; /&gt;</instruction>
-			<instruction>		&lt;/dialog&gt;</instruction>
-			<instruction>	&lt;/resource&gt;</instruction>
-			<instruction>&lt;/resources&gt;</instruction>
 		</function>
 	</button>
 </button>

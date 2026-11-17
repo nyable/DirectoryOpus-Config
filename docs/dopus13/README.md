@@ -4,7 +4,7 @@
 
 - 来源：<https://docs.dopus.com/>
 - 产品版本：Directory Opus 13
-- 文档快照：`2026.11.11`（当前 975 个内容页）
+- 文档快照：`2026.11.11`（页数见 `VERSION.json`）
 - 机器可读版本：[`VERSION.json`](VERSION.json)
 - 变更记录：[`CHANGELOG.md`](CHANGELOG.md)
 - 抓取工具：[`tools/dopus_docs_scraper`](../../tools/dopus_docs_scraper/)
@@ -46,10 +46,10 @@ docs/dopus13/
 │       ├── command_reference/internal_commands/copy.md
 │       └── evaluator/...
 ├── reference/
-│   ├── objects.md             # 162 个脚本对象汇总（提交）
-│   ├── events.md              # 49 个脚本事件汇总（提交）
-│   ├── evaluator-functions.md # 112 个 Evaluator 函数汇总（提交）
-│   ├── commands.md            # 29 个内部命令汇总（提交）
+│   ├── objects.md             # 脚本对象汇总（提交）
+│   ├── events.md              # 脚本事件汇总（提交）
+│   ├── evaluator-functions.md # Evaluator 函数汇总（提交）
+│   ├── commands.md            # 内部命令汇总（提交）
 │   └── *.local.md             # 对应的本地链接版（忽略）
 ├── VERSION.json               # 快照版本、页数、抓取器版本（提交）
 ├── CHANGELOG.md               # 快照变更摘要（提交）
@@ -72,7 +72,7 @@ docs/dopus13/
 python -m pip install -r tools/dopus_docs_scraper/requirements.txt
 ```
 
-生成完整手册（约 975 页，首次约 10 分钟）：
+生成完整手册（页数见 `VERSION.json`，首次约 10 分钟）：
 
 ```bash
 python tools/dopus_docs_scraper/scrape.py --full
@@ -96,10 +96,16 @@ python tools/dopus_docs_scraper/scrape.py --full --force
 python tools/dopus_docs_scraper/scrape.py --pilot
 ```
 
-校验页数、内部链接、代码块、版本文件和逐页哈希：
+校验页数、内部链接、代码块、版本文件和逐页哈希（需要本地已生成 `manual/`）：
 
 ```bash
 python tools/dopus_docs_scraper/scrape.py --validate
+```
+
+只校验已提交的 Markdown 链接，不需要 `manual/`（适合全新克隆或 CI）：
+
+```bash
+python tools/dopus_docs_scraper/scrape.py --validate-tracked
 ```
 
 > `--only` / `--limit` 只用于局部转换，不会更新 `pages.json`、`manifest.json`、`VERSION.json`、`history/` 或索引，避免用不完整的页面集合覆盖完整快照。局部运行仍使用完整页面集合解析内部链接，输出与全量运行一致。
@@ -119,7 +125,7 @@ python tools/dopus_docs_scraper/scrape.py --validate
 
 1. 计算每页的官方源哈希和 Markdown 哈希。
 2. 与最新快照对比，得到新增、删除、内容修改、仅渲染修改四类变化。
-3. 只有内容真正变化时才创建新快照；否则只更新 `last_checked`。
+3. 只有内容真正变化时才创建新快照；否则更新 `VERSION.json` 的 `last_checked` 和 `manifest.json` 的 `generated_at`，不创建新快照。
 4. 更新 `CHANGELOG.md` 和 `history/index.json`。
 
 `history/` 只包含哈希、路径和页面 ID，不包含官方正文，可以安全提交。

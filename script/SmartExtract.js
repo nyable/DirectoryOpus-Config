@@ -21,6 +21,8 @@ var CONFIG_IGNORE_METADATA = 'IGNORE_METADATA'
 
 // Windows ERROR_NO_MORE_FILES：枚举正常结束时也可能返回，不能当作读取失败
 var ERROR_NO_MORE_FILES = 18
+// 冲突预检查最多读取的根项目数，避免超大压缩包拖慢启动
+var MAX_ROOT_SCAN = 200
 
 /**
  * Called by Directory Opus to initialize the script
@@ -283,12 +285,40 @@ function processArchive(cmd, archivePath, index, total, config) {
     return 'failed'
   }
 
-  // 决定解压策略；存在重命名冲突时回退到子文件夹解压
+  // 决定解压策略，并在写入前检查真实目标路径，避免静默覆盖/合并
   var strategy = determineStrategy(structure, zipName, config)
-  strategy = adjustStrategyForConflicts(strategy, parentPath)
+  var conflict = detectStrategyConflict(strategy, parentPath, zipName, structure)
+  var conflictPolicy = 'ask'
+
+  if (conflict.hasConflict) {
+    var choice = promptExtractConflict(conflict.paths)
+    if (choice === 1) {
+      conflictPolicy = 'replace'
+      DOpus.output('  ⚠ 用户选择覆盖已存在的项目')
+    } else if (choice === 2) {
+      var uniqueName = makeUniqueFolderName(parentPath, zipName)
+      var uniquePath = joinPath(parentPath, uniqueName)
+      if (!createDestinationFolder(cmd, uniquePath)) {
+        DOpus.output('  ✗ 无法创建新文件夹: ' + uniquePath, true)
+        return 'failed'
+      }
+      strategy = {
+        action: 'direct',
+        needRename: false,
+        oldName: '',
+        newName: '',
+        destinationPath: uniquePath,
+        description: '检测到冲突 → 解压到新文件夹 "' + uniqueName + '"'
+      }
+      conflictPolicy = 'skip'
+    } else {
+      DOpus.output('  - 用户取消，跳过: ' + item.name)
+      return 'skipped'
+    }
+  }
 
   // 执行解压
-  return executeStrategy(cmd, zipPath, parentPath, strategy) ? 'ok' : 'failed'
+  return executeStrategy(cmd, zipPath, parentPath, strategy, conflictPolicy) ? 'ok' : 'failed'
 }
 
 /**
@@ -321,8 +351,8 @@ function analyzeArchive(archivePath, ignoreMetadata) {
     var rootItems = []
     var metadataCount = 0
 
-    // 只读到 2 个有效根项目即可判断是否多根；忽略元数据时不能只看前 3 个
-    while (rootItems.length < 2 && !dirEnum.complete) {
+    // 收集所有根项目名称用于解压前冲突检查；最多读取 MAX_ROOT_SCAN 个。
+    while (rootItems.length < MAX_ROOT_SCAN && !dirEnum.complete) {
       var item = (/** @type {DOpusItem} */ (dirEnum.next()))
       if (!item) {
         break
@@ -333,7 +363,10 @@ function analyzeArchive(archivePath, ignoreMetadata) {
         continue
       }
 
-      rootItems.push(item)
+      rootItems.push({
+        name: String(item.name),
+        is_dir: !!item.is_dir
+      })
     }
 
     var count = rootItems.length
@@ -360,12 +393,17 @@ function analyzeArchive(archivePath, ignoreMetadata) {
     var hasRootFolder = isSingleItem && rootItems[0].is_dir
     var isSingleFile = isSingleItem && !rootItems[0].is_dir
     var rootItemName = isSingleItem ? rootItems[0].name : ''
+    var rootNames = []
+    for (var rootIndex = 0; rootIndex < rootItems.length; rootIndex++) {
+      rootNames.push(rootItems[rootIndex].name)
+    }
 
     return {
       rootCount: count,
       hasRootFolder: hasRootFolder,
       isSingleFile: isSingleFile,
-      rootItemName: rootItemName
+      rootItemName: rootItemName,
+      rootNames: rootNames
     }
   } catch (e) {
     // @ts-ignore
@@ -558,15 +596,135 @@ function determineStrategy(structure, zipName, config) {
 }
 
 /**
+ * 检查目标路径是否存在，读取失败按不存在处理。
+ * @param {string} path
+ * @returns {boolean}
+ */
+function safeExists(path) {
+  try {
+    return !!DOpus.fsUtil().exists(path)
+  } catch (e) {
+    return false
+  }
+}
+
+/**
+ * @param {string} value
+ * @returns {string}
+ */
+function escapeCommandArg(value) {
+  return String(value).replace(/"/g, '""')
+}
+
+/**
+ * 按策略列出真正会被写入的目标路径。
+ * @param {{action: string, needRename: boolean, oldName: string, newName: string, destinationPath?: string}} strategy
+ * @param {string} parentPath
+ * @param {string} zipName
+ * @param {{rootNames?: string[], rootItemName?: string}} structure
+ * @returns {{hasConflict: boolean, paths: string[]}}
+ */
+function detectStrategyConflict(strategy, parentPath, zipName, structure) {
+  var paths = []
+
+  if (strategy.destinationPath) {
+    return { hasConflict: false, paths: [] }
+  }
+
+  if (strategy.action === 'sub') {
+    paths.push(joinPath(parentPath, zipName))
+  } else if (strategy.needRename) {
+    if (strategy.oldName) {
+      paths.push(joinPath(parentPath, strategy.oldName))
+    }
+    if (strategy.newName) {
+      paths.push(joinPath(parentPath, strategy.newName))
+    }
+  } else if (structure && structure.rootNames && structure.rootNames.length > 0) {
+    for (var i = 0; i < structure.rootNames.length; i++) {
+      paths.push(joinPath(parentPath, structure.rootNames[i]))
+    }
+  } else if (structure && structure.rootItemName) {
+    paths.push(joinPath(parentPath, structure.rootItemName))
+  }
+
+  var conflicts = []
+  for (var j = 0; j < paths.length; j++) {
+    if (safeExists(paths[j])) {
+      conflicts.push(paths[j])
+    }
+  }
+
+  return {
+    hasConflict: conflicts.length > 0,
+    paths: conflicts
+  }
+}
+
+/**
+ * 三按钮冲突提示。返回 1=覆盖，2=新文件夹，0=取消。
+ * @param {string[]} paths
+ * @returns {number}
+ */
+function promptExtractConflict(paths) {
+  var message = '目标位置已存在同名项目：\n' + paths.join('\n') + '\n\n请选择处理方式。'
+  try {
+    var result = DOpus.dlg().request(message, '覆盖并继续|解压到新文件夹|取消', 'SmartExtract 冲突')
+    return Number(result) || 0
+  } catch (e) {
+    return 0
+  }
+}
+
+/**
+ * @param {string} parentPath
+ * @param {string} baseName
+ * @returns {string}
+ */
+function makeUniqueFolderName(parentPath, baseName) {
+  var name = String(baseName)
+  var index = 2
+  while (index < 1000) {
+    var candidate = name + ' (' + index + ')'
+    if (!safeExists(joinPath(parentPath, candidate))) {
+      return candidate
+    }
+    index++
+  }
+  return name + ' (' + new Date().getTime() + ')'
+}
+
+/**
+ * 用 CreateFolder 的完整路径形式创建目录；不依赖 CREATEFOLDER + EXTRACT 的未文档化组合。
+ * @param {DOpusCommand} cmd
+ * @param {string} folderPath
+ * @returns {boolean}
+ */
+function createDestinationFolder(cmd, folderPath) {
+  cmd.clearFiles()
+  cmd.clearFailed()
+  try {
+    cmd.setModifier('noexpandenv')
+  } catch (e) {
+    // 旧版本不支持该修饰符时忽略
+  }
+  var result = cmd.runCommand('CreateFolder NAME="' + escapeCommandArg(folderPath) + '"')
+  return !!result && safeExists(folderPath)
+}
+
+/**
  * 执行解压策略
  * @param {DOpusCommand} cmd 
  * @param {string} archivePath 
  * @param {string} parentPath 
- * @param {{action: string, needRename: boolean, oldName: string, newName: string, description: string}} strategy 
+ * @param {{action: string, needRename: boolean, oldName: string, newName: string, description: string, destinationPath?: string}} strategy
+ * @param {string} [conflictPolicy] ask/replace/skip
  * @returns {boolean}
  */
-function executeStrategy(cmd, archivePath, parentPath, strategy) {
+function executeStrategy(cmd, archivePath, parentPath, strategy, conflictPolicy) {
   DOpus.output('  ' + strategy.description)
+
+  var destinationPath = strategy.destinationPath || parentPath
 
   // 用 Command.files + SetDest 代替 HERE：HERE 在脚本 Command 中不生效，
   // 且显式路径容易把 []、() 等字符当成通配符。
@@ -576,13 +734,20 @@ function executeStrategy(cmd, archivePath, parentPath, strategy) {
     DOpus.output('  ✗ 无法添加解压源文件', true)
     return false
   }
-  cmd.setDest(parentPath)
+  cmd.setDest(destinationPath)
 
   var extractCmd = 'COPY EXTRACT'
-  if (strategy.action === 'sub') {
+  if (strategy.action === 'sub' && !strategy.destinationPath) {
     extractCmd += '=sub'
   }
   extractCmd += ' QUEUE=none'
+  if (conflictPolicy === 'replace') {
+    extractCmd += ' WHENEXISTS=replace,merge'
+  } else if (conflictPolicy === 'skip') {
+    extractCmd += ' WHENEXISTS=skip'
+  } else if (conflictPolicy === 'ask') {
+    extractCmd += ' WHENEXISTS=ask'
+  }
 
   var result = cmd.runCommand(extractCmd)
   if (!result || commandFileFailed(cmd)) {

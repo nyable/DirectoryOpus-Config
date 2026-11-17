@@ -3648,7 +3648,7 @@ declare enum DOpusFSUtilHashAlgorithms {
   "crc32",
   "crc32_php",
   "crc32_php_rev",
-  "blake",
+  "blake3",
 }
 
 /**
@@ -3762,7 +3762,7 @@ interface DOpusFSUtil {
    *
    * An optional suffix can also be provided; the default is ".tmp" if not provided.
    */
-  getTempFilePath(prefix?: string, suffix?: string): DOpusPath;
+  getTempFilePath(suffix?: string, prefix?: string): DOpusPath;
 
   /**
    * Returns a string indicating the type of the specified file path. The string will be either file, dir or invalid if the path doesn't exist. The optional flags argument is used to control the behavior with archives - normally an archive will be reported as dir, but if you specify "a" for the flags parameter it will be reported as file.
@@ -5806,17 +5806,17 @@ interface DOpusResults {
   /**
    * This property returns a collection of Tab objects representing any new tabs created by the command.
    */
-  readonly newTabs: DOpusTab;
+  readonly newtabs: DOpusVector<DOpusTab>;
 
   /**
    * This property returns a collection of Lister objects representing any new Listers created by the command.
    */
-  readonly newListers: DOpusLister;
+  readonly newlisters: DOpusVector<DOpusLister>;
 
   /**
    * This property returns a collection of Viewer objects representing any new image viewers created by the command. (This is only for standalone viewers, not the viewer pane.)
    */
-  readonly newViewers: DOpusViewer;
+  readonly newviewers: DOpusVector<DOpusViewer>;
 }
 
 /**

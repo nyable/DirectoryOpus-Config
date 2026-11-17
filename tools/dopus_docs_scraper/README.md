@@ -40,8 +40,11 @@ python scrape.py --full --skip-fetch
 # 忽略缓存，重新抓取并生成新快照
 python scrape.py --full --force
 
-# 校验页数、内部链接、代码块、版本文件和逐页哈希
+# 校验页数、内部链接、代码块、版本文件和逐页哈希（需要 manual/）
 python scrape.py --validate
+
+# 只校验已提交 Markdown 的本地链接（不需要 manual/，适合全新克隆/CI）
+python scrape.py --validate-tracked
 ```
 
 ## 参数
@@ -56,7 +59,8 @@ python scrape.py --validate
 | `--force` | 忽略缓存，重新请求 |
 | `--skip-fetch` | 只使用缓存，不访问网络 |
 | `--no-index` | 跳过索引和汇总表生成 |
-| `--validate` | 校验已生成的页面、版本文件和逐页哈希 |
+| `--validate` | 校验已生成的页面、版本文件和逐页哈希（需要 `manual/`） |
+| `--validate-tracked` | 只校验已提交 Markdown 的本地链接，不需要 `manual/` |
 
 > `--only` / `--limit` 是局部转换模式：只写入选中的 Markdown 页面，不更新 `pages.json`、`manifest.json`、`VERSION.json`、`history/` 或索引，避免用不完整的页面集合覆盖完整快照。局部运行仍使用完整页面集合解析内部链接，因此输出与全量运行一致。
 
@@ -94,5 +98,6 @@ python scrape.py --validate
   - 官方页面内容变化 → `content_changed`
   - 只有本地转换结果变化（例如转换规则调整）→ `render_changed`
   - 页面新增/删除 → `added` / `removed`
-- 没有实际变化时不会创建新快照，只更新 `VERSION.json` 的 `last_checked`。
-- `--validate` 会检查 `pages.json` 中每个页面是否存在、内部链接是否可解析、代码围栏是否成对，以及 `VERSION.json` / `history/` 中的页面集合和 Markdown 哈希是否一致。
+- 没有实际变化时不会创建新快照，但会更新 `VERSION.json` 的 `last_checked` 和 `manifest.json` 的 `generated_at`。
+- `--validate` 会检查 `pages.json` 中每个页面是否存在、内部链接是否可解析、代码围栏是否成对，以及 `VERSION.json` / `history/` 中的页面集合和 Markdown 哈希是否一致；`manual/` 不存在时会直接提示改用 `--validate-tracked`。
+- `--validate-tracked` 只扫描已提交的 Markdown，链接到 `manual/` 的目标按 `pages.json` 的页面路径校验，因此不需要本地全文。

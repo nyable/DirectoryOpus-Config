@@ -7,17 +7,39 @@
  */
 function OnGetNewName(getNewNameData) {
   var item = getNewNameData.item;
-  var newName = item.name_stem;
-  newName = newName.replace(/\[(\d{1,2})\]/g, "- S1E$1");
-  newName = newName.replace(/-?\s(\d{1,2})/g, "- S1E$1");
-  newName = newName.replace(/第(\d{1,2})[话|話]?/g, "- S1E$1");
-  newName = newName.replace(" - -", " - ");
+  var newName = String(item.name_stem);
+
+  // 字幕组常见的 [01]、第05话、标题 05 三种集数写法。
+  newName = newName.replace(/\[(\d{1,3})\]/g, function (match, episode) {
+    return " - S1E" + parseInt(episode, 10);
+  });
+  newName = newName.replace(/-?\s(\d{1,3})/g, function (match, episode) {
+    return " - S1E" + parseInt(episode, 10);
+  });
+  newName = newName.replace(/第(\d{1,3})[话話]?/g, function (match, episode) {
+    return " - S1E" + parseInt(episode, 10);
+  });
+
+  newName = newName.replace(/ - -/g, " - ");
   newName = newName.replace(/\s{2,}/g, " ");
   newName = newName.replace(/\(.+?\)/g, "");
   newName = newName.replace(/\[.+?\]/g, "");
 
-  var season = getNewNameData.custom["M_SEASON"] || "1";
-  newName = newName.replace(/- S\d+E/, "- S" + season + "E");
+  // JScript 5.8 没有 String.prototype.trim。
+  newName = newName.replace(/^\s+|\s+$/g, "");
+
+  var season = String(getNewNameData.custom["M_SEASON"] || "1").replace(/^\s+|\s+$/g, "");
+  if (!/^\d{1,2}$/.test(season)) {
+    DOpus.output("RenameBangumi: 季度 \"" + season + "\" 无效，已回退为 1");
+    season = "1";
+  }
+
+  newName = newName.replace(/- S\d+E/g, "- S" + season + "E");
+  newName = newName.replace(/\s{2,}/g, " ").replace(/^\s+|\s+$/g, "");
+
+  if (!newName) {
+    return item.name;
+  }
   return newName + item.ext;
 }
 

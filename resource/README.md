@@ -65,7 +65,7 @@
 [维护脚本](../script/FFMpegInvoke.js)
 
 在自定义模式下把[FFmpeg 按钮组.dcf](buttons/FFmpeg.dcf)文件拖入想要放置的位置即可。
-注意：`.dcf` 文件内嵌了一份脚本，修改维护脚本后需要同步更新按钮文件。
+注意：`.dcf` 文件内嵌了一份脚本。修改 `script/FFMpegInvoke.js` 后运行 `python tools/sync_ffmpeg_dcf.py` 同步，不要手改两份。
 
 > Hash Compare 已迁移为纯命令脚本，不再提供 `.dcf` 按钮。安装与使用方法见 [script/README.md](../script/README.md)。
 

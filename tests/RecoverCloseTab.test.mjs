@@ -587,3 +587,31 @@ test('literal environment-variable-looking paths are not expanded by restore com
   assert.equal(e.recover().state, 'success')
   assert.match(e.commands[0], /literal%TEMP%folder/)
 })
+
+test('cleanup marker suppresses a late OnCloseTab event within TTL', () => {
+  const e = environment()
+  const target = e.source.tabsleft[0]
+  e.context.setCleanupMarker(target)
+  e.context.OnCloseTab({ tab: target })
+  assert.equal(e.entries().length, 0)
+})
+
+test('expired cleanup marker does not suppress a later user close', () => {
+  const e = environment()
+  const target = e.source.tabsleft[0]
+  e.context.Script.vars.Set(
+    e.context.cleanupMarkerKey(target),
+    JSON.stringify({ t: Date.now() - 20000, p: 'SOURCE', r: false })
+  )
+  e.context.OnCloseTab({ tab: target })
+  assert.equal(e.entries().length, 1)
+})
+
+test('cleanup marker with a reused handle but different path does not suppress', () => {
+  const e = environment()
+  const target = e.source.tabsleft[0]
+  e.context.setCleanupMarker(target)
+  target.path = 'DIFFERENT'
+  e.context.OnCloseTab({ tab: target })
+  assert.equal(e.entries().length, 1)
+})

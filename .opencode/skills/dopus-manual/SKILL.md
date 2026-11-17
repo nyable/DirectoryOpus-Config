@@ -41,10 +41,10 @@ The full text is gitignored for copyright reasons. Do not commit `docs/dopus13/m
 | Change history | `docs/dopus13/CHANGELOG.md` | Snapshot changes, not app releases |
 | Navigation | `docs/dopus13/INDEX.local.md` | Local links, official TOC order |
 | Chinese scripting guide | `docs/dopus13/SCRIPTING.local.md` | Object model and examples |
-| Object list | `docs/dopus13/reference/objects.local.md` | 162 objects |
-| Event list | `docs/dopus13/reference/events.local.md` | 49 events |
-| Evaluator functions | `docs/dopus13/reference/evaluator-functions.local.md` | 112 functions |
-| Internal commands | `docs/dopus13/reference/commands.local.md` | 29 commands |
+| Object list | `docs/dopus13/reference/objects.local.md` | Count in `VERSION.json` |
+| Event list | `docs/dopus13/reference/events.local.md` | Count in `VERSION.json` |
+| Evaluator functions | `docs/dopus13/reference/evaluator-functions.local.md` | Count in `VERSION.json` |
+| Internal commands | `docs/dopus13/reference/commands.local.md` | Count in `VERSION.json` |
 | Full manual | `docs/dopus13/manual/` | One Markdown page per topic |
 | One-file corpus | `docs/dopus13/llms-full.txt` | Best for broad `rg` searches |
 | Official links | `docs/dopus13/INDEX.md` | Use when local text is absent |
